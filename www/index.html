@@ -12,19 +12,22 @@
 </head>
 <body>
 <main id="game-shell">
-  <header>
-    <button id="pause-btn" class="hudbtn" aria-label="Pausa">❚❚</button>
-    <div class="mission-title">POU · REGRESO A CASA <small>con Liam</small></div>
-    <div class="hudtop">
-      <span>LEVELS / <b id="level-label">1</b></span>
-      <span>SCORE <b id="score">3000</b></span>
-      <button id="music-btn" class="hudbtn" aria-label="Música" aria-pressed="true">♪</button>
-      <button id="settings-btn" class="hudbtn" aria-label="Ajustes">⚙</button>
-    </div>
-  </header>
-
   <section id="game-frame">
     <canvas id="game" width="960" height="720" aria-label="Juego de plataformas Pou"></canvas>
+
+    <!-- HUD superpuesto dentro del juego (parte superior) -->
+    <div id="hud">
+      <button id="pause-btn" class="hudbtn" aria-label="Pausa">❚❚</button>
+      <div class="mission-title">POU · REGRESO A CASA <small>con Liam</small></div>
+      <div class="hudtop">
+        <span>LEVELS / <b id="level-label">1</b></span>
+        <span>SCORE <b id="score">3000</b></span>
+      </div>
+    </div>
+
+    <div id="rotate-hint" class="rotate-hint hidden">Gira el teléfono para jugar en horizontal</div>
+    <div id="toast" class="toast hidden"></div>
+    <div id="hint-bar" class="hint-bar hidden"></div>
 
     <!-- Pantalla de título (como el original) -->
     <div id="title-screen" class="overlay">
@@ -47,6 +50,7 @@
     <div id="levels-screen" class="overlay hidden">
       <h2 class="levels-title">LEVELS</h2>
       <p class="total-score">Total Score: <b id="total-score">0</b></p>
+      <p class="small-note">Récord: <b class="best-label">0</b></p>
       <div id="level-grid" class="level-grid"></div>
       <button id="levels-back-btn" class="btn-green">← VOLVER</button>
     </div>
@@ -64,10 +68,12 @@
       </div>
     </div>
 
-    <!-- Pausa -->
+    <!-- Pausa: continuar, música, ajustes, niveles, título -->
     <div id="pause-screen" class="overlay hidden">
       <h2>PAUSA</h2>
-      <button id="resume-btn" class="btn-yellow">▶ SEGUIR</button>
+      <p class="small-note">Récord: <b class="best-label">0</b> · <span id="pause-status">Nivel 1</span></p>
+      <button id="resume-btn" class="btn-yellow">▶ CONTINUAR</button>
+      <button id="pause-music-btn" class="btn-green" aria-pressed="true">♪ MÚSICA: ON</button>
       <button id="pause-settings-btn" class="btn-green">⚙ AJUSTES</button>
       <button id="pause-levels-btn" class="btn-green">▦ NIVELES</button>
       <button id="pause-title-btn" class="btn-green">⌂ TÍTULO</button>
@@ -86,7 +92,7 @@
 
     <!-- Ajustes -->
     <div id="settings-screen" class="overlay hidden">
-      <div class="story-panel">
+      <div class="story-panel settings-panel">
         <h2>AJUSTES</h2>
         <p>Control para moverte y flotar:</p>
         <div class="settings-options">
@@ -94,29 +100,42 @@
           <button id="setting-buttons-btn" class="btn-green">👆 BOTONES</button>
         </div>
         <p id="gyro-status" class="small-note">Detectando giroscopio…</p>
+        <hr class="settings-sep">
+        <p>Esquema de control táctil:</p>
+        <div class="settings-options">
+          <button id="scheme-arrows-btn" class="btn-yellow">◀ ▶ FLECHAS</button>
+          <button id="scheme-drag-btn" class="btn-green">🕹 ARRASTRE</button>
+        </div>
+        <p class="small-note">Arrastre: pulsa y arrastra el dedo en la zona de la esquina inferior izquierda para mover a Pou.</p>
+        <hr class="settings-sep">
+        <p>Editar controles (posición y tamaño por botón):</p>
+        <div id="btn-size-list" class="btn-size-list"></div>
+        <button id="edit-controls-btn" class="btn-yellow">✏️ EDITAR CONTROLES</button>
+        <button id="reset-layout-btn" class="btn-green">↺ RESTABLECER CONTROLES</button>
         <button id="settings-close-btn" class="btn-green">✓ LISTO</button>
       </div>
     </div>
 
-    <div id="hint-bar" class="hint-bar hidden"></div>
-  </section>
-
-  <!-- Barra táctil: caminar a la izquierda, saltar y flotar a la derecha -->
-  <section class="controls" id="touch-controls">
-    <div class="pad">
-      <button id="left-btn" class="touch-btn" aria-label="Izquierda">◀</button>
-      <button id="right-btn" class="touch-btn" aria-label="Derecha">▶</button>
+    <!-- Controles táctiles superpuestos dentro del juego (parte inferior) -->
+    <div class="controls" id="touch-controls">
+      <div class="pad">
+        <button id="left-btn" class="touch-btn" aria-label="Izquierda">◀</button>
+        <button id="right-btn" class="touch-btn" aria-label="Derecha">▶</button>
+      </div>
+      <div id="joystick" class="joystick hidden" aria-label="Joystick para moverse">
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+      <div class="right-controls">
+        <button id="jump-btn" class="touch-btn action" aria-label="Saltar">SALTAR</button>
+        <button id="float-btn" class="touch-btn action" aria-label="Flotar (tecla Z)" aria-pressed="false"><b>Z</b> FLOTAR</button>
+      </div>
     </div>
-    <div class="right-controls">
-      <button id="jump-btn" class="touch-btn action" aria-label="Saltar">SALTAR</button>
-      <button id="float-btn" class="touch-btn action" aria-label="Flotar (tecla Z)" aria-pressed="false"><b>Z</b> FLOTAR</button>
+
+    <div id="edit-hint" class="edit-hint hidden">
+      <span>Arrastra los botones a su lugar y toca Listo</span>
+      <button id="edit-done-btn" class="btn-yellow">✓ LISTO</button>
     </div>
   </section>
-
-  <footer>
-    <span id="status">Toca ▶ para jugar</span>
-    <span>Récord <b id="best">0</b></span>
-  </footer>
 </main>
 <script src="./game.js"></script>
 </body>
