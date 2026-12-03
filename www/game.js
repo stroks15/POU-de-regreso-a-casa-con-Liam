@@ -1,37 +1,851 @@
-(()=>{'use strict';
-const $=id=>document.getElementById(id),canvas=$('game'),ctx=canvas.getContext('2d',{alpha:false}),cfg=window.POU_SUPABASE_CONFIG||{};
-const sb=window.supabase?.createClient&&cfg.url&&cfg.anonKey?window.supabase.createClient(cfg.url,cfg.anonKey,{auth:{persistSession:true,autoRefreshToken:true}}):null;
-const W=960,H=520,LEVEL_COUNT=24,POOL=48;let dpr=1,scale=1,running=false,ended=false,level=0,score=0,best=+(localStorage.getItem('pou-best')||0),timePlayed=0,last=0,frame=0,camera=0,dirX=0,dirY=0,floatMode=false,tiltX=0,tiltY=0,sensor=false,world,player,particles=[],jumpRequested=false;
-$('best').textContent=best;
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-function makeLevel(n){const width=1500+n*45,plats=[[0,455,290,40]],boxes=[],platformCount=7+Math.min(8,Math.floor(n/2));for(let i=1;i<platformCount;i++){let x=220+i*(width-500)/platformCount,y=410-((i*53+n*17)%185);plats.push([x,y,110+(i%3)*22,20]);if(i%3===1&&i>1)boxes.push([x+30,y-34,34]);}plats.push([width-280,455,280,40]);const plateX=350+(n%4)*70,doorX=Math.min(width-450,plateX+220);return {width,home:width-105,plats,boxes,plate:[plateX,448,56,7],door:[doorX,325-(n%3)*28,24,130],moving: n>=5?[{x:500+(n%3)*20,y:270,w:115,h:16,base:270,amp:35,speed:1+n%3}]:[]}}
-function setup(){world=makeLevel(level);world.boxes=world.boxes.map(b=>({x:b[0],y:b[1],w:b[2],h:b[2],vx:0,vy:0}));player={x:45,y:390,w:35,h:48,vx:0,vy:0,ground:false,face:1};camera=0;floatMode=false;dirX=dirY=0;$('level').textContent=(level+1)+'/'+LEVEL_COUNT;$('score').textContent=Math.floor(score);$('status').textContent='Misión: llega a la casa y activa los interruptores';}
-function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.max(1,Math.round(r.width*dpr));canvas.height=Math.max(1,Math.round(r.height*dpr));scale=Math.min(canvas.width/W,canvas.height/H);draw()}window.addEventListener('resize',resize);
-function pathRound(x,y,w,h,r,c){ctx.fillStyle=c;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
-function background(){let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#20b7f4');g.addColorStop(1,'#a0edff');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);for(let i=0;i<7;i++){let x=((i*205-camera*.16)%(W+180)+W+180)%(W+180)-80,y=70+(i%3)*45;ctx.fillStyle='#ffffffd9';ctx.beginPath();ctx.arc(x,y,25,0,7);ctx.arc(x+30,y-8,34,0,7);ctx.arc(x+65,y,24,0,7);ctx.fill()}for(let i=0;i<17;i++){let x=((i*75-camera*.28)%(W+90)+W+90)%(W+90)-45;ctx.fillStyle=i%2?'#49bf48':'#65ce48';ctx.beginPath();ctx.arc(x,430,30+i%3*8,Math.PI,0);ctx.fill();ctx.fillRect(x-18,430,36,25);ctx.fillStyle='#80542d';ctx.fillRect(x-3,430,6,40)}}
-function platform(x,y,w,h){ctx.fillStyle='#704323';ctx.fillRect(x,y+5,w,h);ctx.fillStyle='#a76a3c';ctx.fillRect(x,y+3,w,h-3);ctx.fillStyle='#61d52e';ctx.fillRect(x,y,w,7);for(let xx=x+4;xx<x+w;xx+=19){ctx.fillStyle='#7b4929';ctx.fillRect(xx,y+11,12,5);ctx.fillStyle='#c18b51';ctx.fillRect(xx+3,y+19,8,4)}}
-function drawPou(x,y){ctx.save();ctx.translate(x,y);ctx.scale(player.face,1);if(floatMode){ctx.globalAlpha=.94;ctx.shadowColor='#d5f7ff';ctx.shadowBlur=14;let g=ctx.createRadialGradient(-7,-9,3,0,0,29);g.addColorStop(0,'#e8bd91');g.addColorStop(.7,'#b77a4b');g.addColorStop(1,'#88552f');ctx.fillStyle=g;ctx.beginPath();ctx.arc(0,0,27+Math.sin(frame*.12)*1.5,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;ctx.shadowBlur=0;ctx.strokeStyle='#714323';ctx.lineWidth=2.5;ctx.stroke()}else{const squash=player.ground?Math.sin(frame*.16)*.025:0;ctx.scale(1+squash,1-squash);let g=ctx.createLinearGradient(-22,-22,22,25);g.addColorStop(0,'#c08a54');g.addColorStop(.5,'#a66b3d');g.addColorStop(1,'#7d4929');ctx.fillStyle=g;ctx.strokeStyle='#5c351f';ctx.lineWidth=2.7;ctx.beginPath();ctx.moveTo(-22,18);ctx.quadraticCurveTo(-27,7,-21,-9);ctx.quadraticCurveTo(-17,-24,-7,-26);ctx.quadraticCurveTo(0,-31,7,-26);ctx.quadraticCurveTo(20,-22,23,-6);ctx.quadraticCurveTo(28,9,21,19);ctx.quadraticCurveTo(12,27,-1,26);ctx.quadraticCurveTo(-15,26,-22,18);ctx.closePath();ctx.fill();ctx.stroke();ctx.globalAlpha=.16;ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(-10,-8,5,11,-.2,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1}const eyeY=floatMode?-8:-10;ctx.fillStyle='#fffdf6';ctx.beginPath();ctx.ellipse(-8,eyeY,6.5,8.5,0,0,Math.PI*2);ctx.ellipse(7,eyeY,6.5,8.5,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='#211710';ctx.beginPath();ctx.arc(-7+player.face*2,eyeY+1,floatMode?3.6:2.9,0,7);ctx.arc(8+player.face*2,eyeY+1,floatMode?3.6:2.9,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-8+player.face*2,eyeY,1.2,0,7);ctx.arc(7+player.face*2,eyeY,1.2,0,7);ctx.fill();ctx.strokeStyle='#60351f';ctx.lineWidth=2;ctx.beginPath();if(floatMode){ctx.ellipse(0,7,4,5,0,0,7)}else{ctx.moveTo(-3,4);ctx.quadraticCurveTo(1,8,5,3)}ctx.stroke();ctx.restore()}
-function drawHome(x){ctx.fillStyle='#f1d29a';ctx.fillRect(x-30,360,60,55);ctx.fillStyle='#a66b2d';ctx.beginPath();ctx.moveTo(x-39,362);ctx.lineTo(x,320);ctx.lineTo(x+39,362);ctx.closePath();ctx.fill();ctx.strokeStyle='#6e431e';ctx.lineWidth=4;ctx.stroke();ctx.fillStyle='#59341c';ctx.fillRect(x-10,384,20,31);ctx.fillStyle='#fff0c4';ctx.fillRect(x-25,370,12,14);ctx.fillRect(x+13,370,12,14)}
-function intersects(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
-function draw(){if(!ctx||!world)return;ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.setTransform(scale,0,0,scale,Math.floor((canvas.width-W*scale)/2),Math.floor((canvas.height-H*scale)/2));background();ctx.save();ctx.translate(-camera,0);world.plats.forEach(p=>platform(...p));world.moving.forEach(m=>{platform(m.x,m.y,m.w,m.h);});world.boxes.forEach(b=>{platform(b.x,b.y,b.w,b.h);ctx.strokeStyle='#704323';ctx.lineWidth=3;ctx.strokeRect(b.x+2,b.y+2,b.w-4,b.h-4)});let p=world.plate;ctx.fillStyle='#f8df37';ctx.fillRect(p[0],p[1],p[2],p[3]);let active=world.boxes.some(b=>intersects(b,{x:p[0],y:p[1]-15,w:p[2],h:18}))||intersects(player,{x:p[0],y:p[1]-12,w:p[2],h:15});let d=world.door;if(!active){ctx.fillStyle='#b83e36';ctx.fillRect(d[0],d[1],d[2],d[3]);ctx.fillStyle='#ffd77c';for(let y=d[1]+5;y<d[1]+d[3];y+=16)ctx.fillRect(d[0]+4,y,d[2]-8,6)}else{ctx.fillStyle='#74e6a1';ctx.fillRect(d[0],d[1],d[2],d[3]);ctx.fillStyle='#d9fff0';ctx.fillRect(d[0]+6,d[1],d[2]-12,d[3])}drawHome(world.home);drawPou(player.x+player.w/2,player.y+player.h/2);for(const q of particles){if(q.life>0){ctx.globalAlpha=q.life/q.max;ctx.fillStyle='#e2fbff';ctx.beginPath();ctx.arc(q.x,q.y,q.size,0,7);ctx.fill();ctx.globalAlpha=1}}ctx.restore();if(floatMode){pathRound(16,15,158,32,12,'#145a73cc');ctx.fillStyle='#fff';ctx.font='bold 15px system-ui';ctx.fillText('MODO GLOBO',27,36)}}
-function emit(){let p=particles.find(x=>x.life<=0);if(!p)return;p.x=player.x+player.w/2+(Math.random()-.5)*15;p.y=player.y+player.h;p.vx=(Math.random()-.5)*40;p.vy=35+Math.random()*55;p.life=p.max=.45+Math.random()*.4;p.size=2+Math.random()*3}
-function update(dt){frame++;timePlayed+=dt;if(sensor){dirX=clamp(tiltX,-1,1);if(floatMode)dirY=clamp(tiltY,-1,1)}player.vx=dirX*220;if(Math.abs(dirX)>.08)player.face=dirX<0?-1:1;player.x+=player.vx*dt;if(floatMode){player.vy=clamp(player.vy+dirY*420*dt,-220,220);player.y+=player.vy*dt;if(frame%4===0)emit()}else{player.vy+=1050*dt;player.vy=Math.min(player.vy,700);player.y+=player.vy*dt}player.x=clamp(player.x,0,world.width-player.w);player.ground=false;
-const solids=world.plats.concat(world.moving.map(m=>[m.x,m.y,m.w,m.h]));for(const p of solids){let r={x:p[0],y:p[1],w:p[2],h:p[3]};if(intersects(player,r)&&player.vy>=0&&player.y+player.h-player.vy*dt<=r.y+10){player.y=r.y-player.h;player.vy=0;player.ground=true}}
-for(const b of world.boxes){b.vy+=1000*dt;b.y+=b.vy*dt;for(const p of world.plats){const r={x:p[0],y:p[1],w:p[2],h:p[3]};if(intersects(b,r)&&b.vy>=0&&b.y+b.h-b.vy*dt<=r.y+8){b.y=r.y-b.h;b.vy=0}}if(!floatMode&&intersects(player,b)){if(player.x+player.w/2<b.x+b.w/2){b.x+=player.vx*dt;if(player.x+player.w>b.x)player.x=b.x-player.w}else{b.x+=player.vx*dt}b.x=clamp(b.x,0,world.width-b.w)}}
-world.moving.forEach(m=>m.y=m.base+Math.sin(frame*.025*m.speed)*m.amp);for(const q of particles){if(q.life>0){q.x+=q.vx*dt;q.y+=q.vy*dt;q.life-=dt}}
-const plate=world.plate,active=world.boxes.some(b=>intersects(b,{x:plate[0],y:plate[1]-15,w:plate[2],h:18}))||intersects(player,{x:plate[0],y:plate[1]-12,w:plate[2],h:15});if(!active&&intersects(player,{x:world.door[0]-player.w,y:world.door[1],w:world.door[2]+player.w,h:world.door[3]})){player.x=world.door[0]-player.w;player.vx=0}if(player.y>H+80){finish(false);return}if(player.x+player.w>=world.home-30&&player.y+player.h>325){finish(true);return}camera=clamp(player.x-W*.35,0,world.width-W);score=Math.max(0,score-dt*2);$('score').textContent=Math.floor(score)}
-function loop(t){if(!running)return;const dt=Math.min(.033,Math.max(.001,(t-last)/1000));last=t;update(dt);draw();if(running)requestAnimationFrame(loop)}
-async function saveLevelProgress(){const data={current_level:Math.min(LEVEL_COUNT,level+1),high_score:Math.floor(best),total_time_played:Math.floor(timePlayed)};localStorage.setItem('pou-progress',JSON.stringify({...data,level_index:level}));if(!sb)return {ok:false,local:true,reason:'Supabase no configurado'};try{const {data:sessionData,error:sessionError}=await sb.auth.getSession();if(sessionError)throw sessionError;const user=sessionData.session?.user;if(!user)return {ok:false,local:true,reason:'Inicia sesión para sincronizar'};const {error}=await sb.from('user_progress').upsert({user_id:user.id,...data,updated_at:new Date().toISOString()},{onConflict:'user_id'});if(error)throw error;return {ok:true}}catch(error){console.warn('Error guardando progreso:',error);return {ok:false,local:true,error:error.message}}}
-async function getUserProgress(){const local=JSON.parse(localStorage.getItem('pou-progress')||'null');if(!sb)return local;try{const {data:s,error:se}=await sb.auth.getSession();if(se)throw se;if(!s.session?.user)return local;const {data,error}=await sb.from('user_progress').select('user_id,current_level,high_score,total_time_played,updated_at').eq('user_id',s.session.user.id).maybeSingle();if(error)throw error;return data||local}catch(error){console.warn('Error leyendo progreso:',error);return local}}
-function finish(won){running=false;ended=true;$('game-over').classList.remove('hidden');$('result-title').textContent=won?'¡Has vuelto a casa!':'¡Inténtalo otra vez!';$('result-text').textContent=won?'Nivel '+(level+1)+' completado · '+Math.floor(score)+' puntos':'Pou cayó. Puedes reintentar el nivel.';$('next-btn').textContent=won?(level===LEVEL_COUNT-1?'CAMPAÑA COMPLETADA':'SIGUIENTE NIVEL'):'REINTENTAR';if(won){best=Math.max(best,Math.floor(score));localStorage.setItem('pou-best',best);$('best').textContent=best;saveLevelProgress().then(r=>$('status').textContent=r.ok?'Progreso sincronizado':r.local?'Progreso guardado localmente':'Progreso guardado');}}
-async function begin(){const saved=await getUserProgress();if(saved&&Number.isInteger(saved.level_index)&&level===0)level=clamp(saved.level_index,0,LEVEL_COUNT-1);setup();$('start-screen').classList.add('hidden');$('game-over').classList.add('hidden');running=true;ended=false;last=performance.now();try{if(screen.orientation?.lock)screen.orientation.lock('landscape').catch(()=>{})}catch{}requestAnimationFrame(loop)}
-function jump(){if(running&&!floatMode&&player.ground){player.vy=-475;player.ground=false}}
-function toggleFloat(){if(!running)return;floatMode=!floatMode;$('transform-btn').classList.toggle('pressed',floatMode);$('transform-btn').setAttribute('aria-pressed',String(floatMode));if(!floatMode)player.vy=Math.min(0,player.vy);$('status').textContent=floatMode?'Globo: inclina el teléfono o usa ▲ ▼':'Modo normal: salta y camina'}
-$('start-btn').onclick=begin;$('restart-btn').onclick=()=>{setup();$('game-over').classList.add('hidden');running=true;last=performance.now();requestAnimationFrame(loop)};$('next-btn').onclick=()=>{if(ended&&$('result-title').textContent.includes('vuelto'))level=(level+1)%LEVEL_COUNT;begin()};$('transform-btn').onclick=toggleFloat;$('jump-btn').addEventListener('pointerdown',e=>{e.preventDefault();jump();$('jump-btn').classList.add('pressed')});['pointerup','pointercancel','pointerleave'].forEach(ev=>$('jump-btn').addEventListener(ev,()=>$('jump-btn').classList.remove('pressed')));$('back-btn').onclick=()=>{if(running){running=false;$('start-screen').classList.remove('hidden');$('game-over').classList.add('hidden')}else $('start-screen').classList.toggle('hidden')};$('missions-btn')?.addEventListener('click',()=>{});
-function hold(id,x,y=0){const b=$(id);const on=e=>{e.preventDefault();dirX=x;dirY=y;b.classList.add('pressed');try{b.setPointerCapture(e.pointerId)}catch{}};const off=()=>{if(dirX===x)dirX=0;if(dirY===y)dirY=0;b.classList.remove('pressed')};b.addEventListener('pointerdown',on);['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,off))}
-hold('left-btn',-1);hold('right-btn',1);hold('up-btn',0,-1);hold('down-btn',0,1);
-window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')dirX=-1;if(e.key==='ArrowRight'||e.key==='d')dirX=1;if(e.key==='ArrowUp'||e.key==='w'){if(floatMode)dirY=-1;else jump()}if(e.key==='ArrowDown'||e.key==='s')dirY=1;if(e.key.toLowerCase()==='z')toggleFloat()});window.addEventListener('keyup',e=>{if(['ArrowLeft','ArrowRight','a','d'].includes(e.key))dirX=0;if(['ArrowUp','ArrowDown','w','s'].includes(e.key))dirY=0});
-window.addEventListener('deviceorientation',e=>{if(e.gamma==null||e.beta==null)return;tiltX=clamp(e.gamma/25,-1,1);tiltY=clamp((e.beta-45)/25,-1,1);if(!sensor){sensor=true;$('sensor-status').textContent='Acelerómetro activo'}});$('sensor-status').textContent='Inclina el teléfono o usa controles';
-particles=Array.from({length:POOL},()=>({x:0,y:0,vx:0,vy:0,life:0,max:1,size:2}));setup();resize();getUserProgress().then(p=>{if(p&&p.current_level>0)$('status').textContent='Progreso guardado: nivel '+p.current_level}).catch(()=>{});
-window.saveLevelProgress=saveLevelProgress;window.getUserProgress=getUserProgress;
+/* Pou de regreso a casa con Liam — reconstrucción HTML5 Canvas del
+   Flash original "POU BACK HOME" v1.0 (5xPLAY.com).
+   Todo el arte se dibuja por código (Canvas propio, inspirado en lo
+   observado, sin copiar assets del SWF original).
+   Controles: flechas del teclado + Z para flotar (X es alias, porque la
+   página en español decía X; en el juego original la tecla es Z),
+   y botones táctiles grandes en Android (multi-toque).
+   Giroscopio (si el teléfono lo tiene): inclinar el teléfono mueve
+   a Pou y, mientras flota, controla la subida/bajada; se puede
+   cambiar entre giroscopio y botones en Ajustes, y al detectar
+   giroscopio al empezar a jugar aparece un mensaje que lo explica.
+   Mecánica fiel: caminar, saltar, flotar subiendo de forma continua
+   (FLOTAR es un interruptor), la puerta nunca está bloqueada: al
+   tocarla, el nivel se completa. Caer no pierde el nivel: Pou
+   reaparece en el spawn con una pequeña penalización de score.
+   Score: 3000 por nivel, baja ~25/s. Estrellas por score restante:
+   >=2000: 3, >=1000: 2, si no 1. */
+(() => {
+'use strict';
+
+/* ---------- Utilidades ---------- */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const intersects = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+function mulberry32(seed) {
+  let t = seed >>> 0;
+  return () => {
+    t += 0x6D2B79F5;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- Constantes ---------- */
+const W = 960, H = 720;          // canvas interno 4:3
+const GROUND_Y = 640;            // parte superior del suelo
+const LEVEL_COUNT = 24;
+const WALK_SPEED = 200;          // px/s caminando
+const FLOAT_SPEED = 180;         // px/s lateral mientras flota
+const JUMP_VY = -560;
+const GRAVITY = 1400;
+const FLOAT_RISE = -75;          // subida continua al flotar
+const SCORE_START = 3000;
+const SCORE_DECAY = 25;          // puntos por segundo
+const FALL_PENALTY = 100;
+
+/* ---------- Estado ---------- */
+const canvas = $('game');
+const ctx = canvas.getContext('2d', { alpha: false });
+const cfg = window.POU_SUPABASE_CONFIG || {};
+const sb = (window.supabase && window.supabase.createClient && cfg.url && cfg.anonKey)
+  ? window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } })
+  : null;
+
+let state = 'title';             // title | story | levelSelect | playing | levelComplete | paused
+let level = 0;                   // índice 0..23
+let score = SCORE_START;
+let totalScore = 0;
+let best = +(localStorage.getItem('pou-best') || 0);
+let unlocked = 1;                // niveles desbloqueados (1..24)
+let timePlayed = 0;
+let running = false, last = 0, frame = 0, elapsed = 0;
+let floatMode = false;
+let leftHeld = false, rightHeld = false;
+let world = null, player = null, particles = [];
+let musicOn = true;
+let completedLevel = 0;          // índice del nivel recién completado
+let levelStars = 0;
+
+/* ---------- Giroscopio / modo de control ---------- */
+// 'buttons' = botones táctiles ◀ ▶ (siempre disponible).
+// 'gyro' = inclinar el teléfono (solo si se detecta giroscopio).
+let controlMode = 'buttons';
+let hasStoredChoice = false;
+try {
+  const storedMode = localStorage.getItem('pou-control-mode');
+  if (storedMode === 'gyro' || storedMode === 'buttons') { controlMode = storedMode; hasStoredChoice = true; }
+} catch (e) {}
+let gyroAvailable = false;       // true cuando llega un evento deviceorientation válido
+let gyroPromptShown = false;     // emergente mostrada una vez por sesión
+let gyroPopupOpen = false;
+let settingsOpen = false;
+let settingsReturnState = 'title';
+let tiltX = 0, tiltY = 0;        // inclinación -1..1 (horizontal / adelante-atrás)
+let neutralGamma = null, neutralBeta = null; // postura de referencia al empezar el nivel
+let gyroCalibrated = false;
+
+/* ---------- Progreso (localStorage, claves preservadas) ---------- */
+function loadProgress() {
+  try {
+    const p = JSON.parse(localStorage.getItem('pou-progress') || 'null');
+    if (!p) return;
+    // Formato nuevo: {unlocked, totalScore, best}
+    if (Number.isInteger(p.unlocked)) unlocked = clamp(p.unlocked, 1, LEVEL_COUNT);
+    else if (Number.isInteger(p.current_level)) unlocked = clamp(p.current_level, 1, LEVEL_COUNT);
+    if (Number.isInteger(p.totalScore)) totalScore = Math.max(0, p.totalScore);
+    if (Number.isInteger(p.best)) best = Math.max(best, p.best);
+    else if (Number.isInteger(p.high_score)) best = Math.max(best, p.high_score);
+    if (Number.isInteger(p.total_time_played)) timePlayed = Math.max(0, p.total_time_played);
+  } catch (e) { /* progreso corrupto: se ignora */ }
+}
+function saveProgress() {
+  const data = {
+    unlocked, totalScore, best,
+    level_index: level, current_level: unlocked,
+    high_score: best, total_time_played: Math.floor(timePlayed),
+  };
+  try { localStorage.setItem('pou-progress', JSON.stringify(data)); } catch (e) {}
+  if (best > 0) { try { localStorage.setItem('pou-best', String(best)); } catch (e) {} }
+  syncSupabase(data);
+}
+async function syncSupabase(data) {
+  if (!sb) return;
+  try {
+    const { data: s } = await sb.auth.getSession();
+    const user = s && s.session && s.session.user;
+    if (!user) return;
+    await sb.from('user_progress').upsert({
+      user_id: user.id,
+      current_level: data.current_level,
+      high_score: data.high_score,
+      total_time_played: data.total_time_played,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'user_id' });
+  } catch (e) { console.warn('Supabase: no se pudo sincronizar', e); }
+}
+async function loadRemoteProgress() {
+  if (!sb) return;
+  try {
+    const { data: s } = await sb.auth.getSession();
+    const user = s && s.session && s.session.user;
+    if (!user) return;
+    const { data, error } = await sb.from('user_progress')
+      .select('current_level,high_score,total_time_played').eq('user_id', user.id).maybeSingle();
+    if (error || !data) return;
+    unlocked = Math.max(unlocked, clamp(data.current_level || 1, 1, LEVEL_COUNT));
+    best = Math.max(best, data.high_score || 0);
+    timePlayed = Math.max(timePlayed, data.total_time_played || 0);
+    saveProgress();
+  } catch (e) { console.warn('Supabase: no se pudo leer progreso', e); }
+}
+
+/* ---------- Giroscopio ---------- */
+function applyControlMode() {
+  document.getElementById('game-shell').classList.toggle('gyro-mode', controlMode === 'gyro' && gyroAvailable);
+  const gyroBtn = $('setting-gyro-btn'), btnBtn = $('setting-buttons-btn');
+  gyroBtn.classList.toggle('selected', controlMode === 'gyro');
+  btnBtn.classList.toggle('selected', controlMode === 'buttons');
+  gyroBtn.disabled = !gyroAvailable;
+  updateGyroStatus();
+  if (state === 'playing') {
+    $('status').textContent = (controlMode === 'gyro' && gyroAvailable)
+      ? 'Giroscopio activo: inclina el teléfono para moverte y flotar'
+      : 'Nivel ' + (level + 1) + ' · llega a la casa';
+  }
+}
+function updateGyroStatus() {
+  const el = $('gyro-status');
+  if (!el) return;
+  el.textContent = gyroAvailable
+    ? 'Giroscopio detectado ✓. Inclina el teléfono para moverte y flotar.'
+    : 'Giroscopio no detectado en este teléfono: se usan los botones.';
+}
+function setControlMode(mode) {
+  controlMode = (mode === 'gyro') ? 'gyro' : 'buttons';
+  hasStoredChoice = true;
+  try { localStorage.setItem('pou-control-mode', controlMode); } catch (e) {}
+  applyControlMode();
+}
+// iOS pide permiso para el giroscopio dentro de un gesto del usuario.
+async function requestGyroPermission() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission();
+    }
+  } catch (e) { /* sin permiso: se queda en botones */ }
+}
+function onDeviceOrientation(e) {
+  if (e.gamma == null || e.beta == null) return;
+  if (!gyroCalibrated) { neutralGamma = e.gamma; neutralBeta = e.beta; gyroCalibrated = true; }
+  tiltX = clamp((e.gamma - neutralGamma) / 25, -1, 1);
+  tiltY = clamp((e.beta - neutralBeta) / 25, -1, 1);
+  if (!gyroAvailable) {
+    gyroAvailable = true;
+    applyControlMode();
+    maybeShowGyroPopup();
+  }
+}
+window.addEventListener('deviceorientation', onDeviceOrientation);
+function maybeShowGyroPopup() {
+  // Solo al empezar a jugar, solo si hay giroscopio y el usuario aún no eligió.
+  if (!gyroAvailable || hasStoredChoice || gyroPromptShown) return;
+  if (state !== 'playing' || gyroPopupOpen || settingsOpen) return;
+  gyroPromptShown = true;
+  gyroPopupOpen = true;
+  running = false;
+  $('gyro-popup').classList.remove('hidden');
+}
+function chooseGyroMode(mode) {
+  setControlMode(mode);
+  $('gyro-popup').classList.add('hidden');
+  gyroPopupOpen = false;
+  if (state === 'playing') {
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
+}
+function openSettings() {
+  settingsReturnState = state;
+  if (state === 'playing') running = false;
+  settingsOpen = true;
+  updateGyroStatus();
+  $('settings-screen').classList.remove('hidden');
+}
+function closeSettings() {
+  $('settings-screen').classList.add('hidden');
+  settingsOpen = false;
+  if (settingsReturnState === 'playing' && state === 'playing') {
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
+}
+
+/* ---------- Niveles ---------- */
+/* Cada nivel: spawn, plataformas [x,y,w,h], cajas {x,y,w,h},
+   plataformas móviles {x,y,w,h,baseY,amp,speed}, casa {x, platY}.
+   La puerta se deriva de la casa: rect de 44x66 sobre la plataforma. */
+function buildLevel(n) {
+  const ground = [0, GROUND_Y, W, H - GROUND_Y];
+  if (n === 1) {
+    return {
+      spawn: { x: 90, y: 580 },
+      plats: [ground, [560, 470, 300, 44]],
+      boxes: [],
+      moving: [],
+      house: { x: 710, platY: 470 },
+      hint: 'Arrow key to move and jump · Press Z to transform, floating on sky · Back home to complete!',
+    };
+  }
+  if (n === 2) {
+    return {
+      spawn: { x: 80, y: 580 },
+      plats: [ground, [120, 420, 720, 44], [460, 464, 40, 176]], // plataforma larga + pilar central
+      boxes: [{ x: 150, y: 376, w: 44, h: 44 }],
+      moving: [],
+      house: { x: 770, platY: 420 },
+      hint: '',
+    };
+  }
+  // Niveles 3-24: diseños propios, dificultad creciente.
+  const rnd = mulberry32(n * 7919 + 13);
+  const plats = [ground];
+  const boxes = [];
+  const moving = [];
+  const houseY = 300 + Math.floor(rnd() * 4) * 40;      // 300..420
+  const houseX = 700 + Math.floor(rnd() * 3) * 60;      // 700..820
+  const houseW = 260;
+  plats.push([houseX - houseW / 2, houseY, houseW, 44]);
+  // Escalera de plataformas desde la izquierda hasta la casa.
+  const steps = 2 + Math.min(4, Math.floor((n - 1) / 3));
+  let px = 90, py = GROUND_Y - 110;
+  for (let i = 0; i < steps; i++) {
+    const w = 110 + Math.floor(rnd() * 50);
+    py -= 60 + Math.floor(rnd() * 55);                    // subida por escalón
+    px += 120 + Math.floor(rnd() * 90);                   // hueco creciente
+    if (px + w > houseX - houseW / 2 - 30) break;
+    if (py < 240) py = 240;
+    plats.push([px, py, w, 20]);
+    // Caja sobre algunas plataformas o en el suelo, como obstáculo/plataforma baja.
+    if (n >= 4 && rnd() < 0.55) boxes.push({ x: px + 10 + Math.floor(rnd() * 40), y: py - 40, w: 40, h: 40 });
+  }
+  if (n >= 4 && rnd() < 0.7) boxes.push({ x: 200 + Math.floor(rnd() * 250), y: GROUND_Y - 44, w: 44, h: 44 });
+  // Plataformas móviles (suben y bajan) a partir del nivel 6.
+  if (n >= 6) {
+    const count = 1 + Math.min(2, Math.floor((n - 6) / 5));
+    for (let i = 0; i < count; i++) {
+      const my = 300 + Math.floor(rnd() * 180);
+      moving.push({
+        x: 180 + Math.floor(rnd() * 480), y: my, w: 120, h: 18,
+        baseY: my, amp: 35 + Math.floor(rnd() * 35), speed: 0.9 + rnd() * 0.9,
+      });
+    }
+  }
+  return {
+    spawn: { x: 70, y: 580 },
+    plats, boxes, moving,
+    house: { x: houseX, platY: houseY },
+    hint: '',
+  };
+}
+function doorRect(lv) {
+  return { x: lv.house.x - 22, y: lv.house.platY - 66, w: 44, h: 66 };
+}
+function allPlats(lv) {
+  return lv.plats.concat(lv.moving.map(m => [m.x, m.y, m.w, m.h]));
+}
+
+/* ---------- Setup / flujo ---------- */
+function setupLevel(idx) {
+  level = idx;
+  world = buildLevel(idx + 1);
+  world.boxes = world.boxes.map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
+  world.moving = world.moving.map(m => ({ ...m }));
+  player = {
+    x: world.spawn.x, y: world.spawn.y, w: 40, h: 52,
+    vx: 0, vy: 0, ground: false, face: 1, groundPlat: null,
+  };
+  score = SCORE_START;
+  floatMode = false;
+  leftHeld = rightHeld = false;
+  particles = [];
+  updateFloatButton();
+  $('level-label').textContent = String(idx + 1);
+  $('score').textContent = String(score);
+  const hint = $('hint-bar');
+  if (world.hint) { hint.textContent = world.hint; hint.classList.remove('hidden'); }
+  else hint.classList.add('hidden');
+  $('status').textContent = 'Nivel ' + (idx + 1) + ' · llega a la casa';
+}
+
+function showOnly(id) {
+  ['title-screen', 'story-screen', 'levels-screen', 'complete-screen', 'pause-screen']
+    .forEach(s => $(s).classList.toggle('hidden', s !== id));
+  if (!id) ['title-screen', 'story-screen', 'levels-screen', 'complete-screen', 'pause-screen']
+    .forEach(s => $(s).classList.add('hidden'));
+  // Los ajustes y el emergente del giroscopio son independientes: se cierran al cambiar de pantalla.
+  $('gyro-popup').classList.add('hidden');
+  $('settings-screen').classList.add('hidden');
+  gyroPopupOpen = false;
+  settingsOpen = false;
+}
+function showTitle() { state = 'title'; running = false; showOnly('title-screen'); draw(); }
+function showStory() { state = 'story'; showOnly('story-screen'); }
+function showLevels() {
+  state = 'levelSelect'; running = false;
+  $('total-score').textContent = String(totalScore);
+  const grid = $('level-grid');
+  grid.innerHTML = '';
+  for (let i = 0; i < LEVEL_COUNT; i++) {
+    const b = document.createElement('button');
+    const isUnlocked = i < unlocked;
+    b.textContent = isUnlocked ? String(i + 1) : '🔒';
+    b.className = isUnlocked ? (i + 1 < unlocked ? 'done' : '') : 'locked';
+    b.disabled = !isUnlocked;
+    b.setAttribute('aria-label', 'Nivel ' + (i + 1) + (isUnlocked ? '' : ' bloqueado'));
+    b.addEventListener('click', () => { if (isUnlocked) startLevel(i); });
+    grid.appendChild(b);
+  }
+  showOnly('levels-screen');
+}
+function startLevel(idx) {
+  setupLevel(idx);
+  state = 'playing';
+  showOnly(null);
+  gyroCalibrated = false; // la postura neutra se toma del primer evento de giroscopio del nivel
+  applyControlMode();
+  running = true;
+  last = performance.now();
+  requestAnimationFrame(loop);
+  maybeShowGyroPopup(); // si el giroscopio ya se detectó antes de empezar
+}
+function pauseGame() {
+  if (state !== 'playing') return;
+  state = 'paused'; running = false;
+  showOnly('pause-screen');
+}
+function resumeGame() {
+  if (state !== 'paused') return;
+  state = 'playing';
+  showOnly(null);
+  running = true;
+  last = performance.now();
+  requestAnimationFrame(loop);
+}
+function starsFor(s) { return s >= 2000 ? 3 : s >= 1000 ? 2 : 1; }
+function completeLevel() {
+  running = false;
+  state = 'levelComplete';
+  completedLevel = level;
+  levelStars = starsFor(Math.floor(score));
+  totalScore += Math.floor(score);
+  best = Math.max(best, totalScore);
+  unlocked = Math.max(unlocked, Math.min(LEVEL_COUNT, level + 2));
+  saveProgress();
+  $('best').textContent = String(best);
+  $('level-score').textContent = String(Math.floor(score));
+  $('complete-total-score').textContent = String(totalScore);
+  const starsEl = $('stars');
+  starsEl.innerHTML = '';
+  for (let i = 0; i < 3; i++) {
+    const s = document.createElement('span');
+    s.textContent = '★';
+    if (i < levelStars) s.className = 'on';
+    starsEl.appendChild(s);
+  }
+  $('complete-next-btn').style.visibility = level >= LEVEL_COUNT - 1 ? 'hidden' : 'visible';
+  showOnly('complete-screen');
+  Music.jingle();
+}
+
+/* ---------- Física ---------- */
+function jump() {
+  if (state !== 'playing' || !running || floatMode) return;
+  if (player.ground) { player.vy = JUMP_VY; player.ground = false; player.groundPlat = null; }
+}
+function setFloat(on) {
+  if (state !== 'playing' || !running) return;
+  floatMode = !!on;
+  if (floatMode) { player.vy = FLOAT_RISE; }
+  else if (player.vy < 0) { player.vy = 0; }
+  updateFloatButton();
+}
+function toggleFloat() { setFloat(!floatMode); }
+function updateFloatButton() {
+  const b = $('float-btn');
+  b.classList.toggle('on', floatMode);
+  b.setAttribute('aria-pressed', String(floatMode));
+}
+function respawn() {
+  player.x = world.spawn.x; player.y = world.spawn.y;
+  player.vx = 0; player.vy = 0;
+  setFloat(false);
+  score = Math.max(0, score - FALL_PENALTY);
+  $('status').textContent = '¡Pou cayó! Vuelve a intentarlo (−' + FALL_PENALTY + ')';
+}
+function emitParticle() {
+  particles.push({
+    x: player.x + player.w / 2 + (Math.random() - 0.5) * 20,
+    y: player.y + player.h,
+    vx: (Math.random() - 0.5) * 40, vy: 40 + Math.random() * 60,
+    life: 0.5 + Math.random() * 0.4, max: 0.9, size: 2 + Math.random() * 3,
+  });
+  if (particles.length > 60) particles.shift();
+}
+function update(dt) {
+  frame++;
+  elapsed += dt;
+  timePlayed += dt;
+  score = Math.max(0, score - SCORE_DECAY * dt);
+  $('score').textContent = String(Math.floor(score));
+
+  // Plataformas móviles: oscilan verticalmente y arrastran a Pou si está encima.
+  for (const m of world.moving) {
+    const prevY = m.y;
+    m.y = m.baseY + Math.sin(elapsed * m.speed) * m.amp;
+    if (player.groundPlat === m) player.y += m.y - prevY;
+  }
+
+  // Dirección horizontal: botones/teclado, o inclinación si el modo es giroscopio.
+  // Los botones y el teclado tienen prioridad cuando se están usando.
+  let dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+  if (dirX === 0 && controlMode === 'gyro' && gyroAvailable) {
+    dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
+  }
+  if (floatMode) {
+    player.vx = dirX * FLOAT_SPEED;
+    // Flotando con giroscopio: inclinar hacia adelante sube más rápido,
+    // hacia atrás baja. Sin giroscopio, subida continua como en el original.
+    player.vy = (controlMode === 'gyro' && gyroAvailable)
+      ? clamp(FLOAT_RISE + tiltY * 180, -260, 220)
+      : FLOAT_RISE;                       // subida continua
+    if (frame % 4 === 0) emitParticle();
+  } else {
+    player.vx = dirX * WALK_SPEED;
+    player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+  }
+  if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
+
+  // Integración horizontal + bloqueo lateral simple en cajas.
+  const prevX = player.x;
+  player.x += player.vx * dt;
+  player.x = clamp(player.x, 0, W - player.w);
+  for (const b of world.boxes) {
+    if (!intersects(player, b)) continue;
+    // Empuja la caja horizontalmente (como obstáculo/plataforma baja).
+    if (player.vx !== 0) {
+      const push = player.vx * dt;
+      const oldBx = b.x;
+      b.x = clamp(b.x + push, 0, W - b.w);
+      // Si la caja no pudo moverse (pared), Pou no la atraviesa.
+      if (b.x === oldBx) player.x = prevX;
+      else if (player.x + player.w > b.x && player.x < b.x + b.w) {
+        player.x = player.vx > 0 ? b.x - player.w : b.x + b.w;
+      }
+    } else if (player.y + player.h - b.y > 10) {
+      player.x = prevX;
+    }
+  }
+
+  // Integración vertical + aterrizaje por arriba en plataformas y cajas.
+  const prevBottom = player.y + player.h;
+  player.y += player.vy * dt;
+  const wasGround = player.ground;
+  player.ground = false;
+  player.groundPlat = null;
+  if (player.vy >= 0) {
+    for (const p of allPlats(world)) {
+      const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
+      if (intersects(player, r) && prevBottom <= r.y + 12) {
+        player.y = r.y - player.h; player.vy = 0; player.ground = true;
+        player.groundPlat = world.moving.find(m => m.x === p[0] && m.y === p[1]) || null;
+        break;
+      }
+    }
+    if (!player.ground) {
+      for (const b of world.boxes) {
+        if (intersects(player, b) && prevBottom <= b.y + 12) {
+          player.y = b.y - player.h; player.vy = 0; player.ground = true; break;
+        }
+      }
+    }
+  }
+  if (!floatMode && player.ground && !wasGround) { /* aterrizaje */ }
+
+  // Gravedad y apoyo de las cajas.
+  for (const b of world.boxes) {
+    b.vy = Math.min((b.vy || 0) + GRAVITY * dt, 700);
+    const bPrevBottom = b.y + b.h;
+    b.y += b.vy * dt;
+    b.ground = false;
+    if (b.vy >= 0) {
+      for (const p of allPlats(world)) {
+        const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
+        if (intersects(b, r) && bPrevBottom <= r.y + 10) { b.y = r.y - b.h; b.vy = 0; b.ground = true; break; }
+      }
+    }
+    b.x = clamp(b.x, 0, W - b.w);
+  }
+
+  for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
+  particles = particles.filter(q => q.life > 0);
+
+  // Caída fuera del mundo: reaparece en el spawn, sin perder el nivel.
+  if (player.y > H + 120) { respawn(); return; }
+
+  // Puerta: al solaparla, nivel completado (nunca está bloqueada).
+  if (intersects(player, doorRect(world))) { completeLevel(); return; }
+}
+function loop(t) {
+  if (!running) return;
+  const dt = Math.min(0.033, Math.max(0.001, (t - last) / 1000));
+  last = t;
+  update(dt);
+  draw();
+  if (running) requestAnimationFrame(loop);
+}
+
+/* ---------- Dibujo (todo por código) ---------- */
+function drawSky() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#1f9bf0'); g.addColorStop(0.6, '#5ec4f7'); g.addColorStop(1, '#a8e6ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // Nubes
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let i = 0; i < 6; i++) {
+    const x = ((i * 173 + 60 - elapsed * 6) % (W + 220) + W + 220) % (W + 220) - 110;
+    const y = 60 + (i % 3) * 55;
+    ctx.beginPath();
+    ctx.arc(x, y, 26, 0, 7); ctx.arc(x + 30, y - 10, 34, 0, 7); ctx.arc(x + 64, y, 24, 0, 7);
+    ctx.fill();
+  }
+  // Hilera de árboles al fondo
+  for (let i = 0; i < 11; i++) {
+    const x = i * 92 + 20;
+    ctx.fillStyle = '#8a5a2b'; ctx.fillRect(x - 4, GROUND_Y - 58, 8, 58);
+    ctx.fillStyle = i % 2 ? '#3da33d' : '#57b84a';
+    ctx.beginPath(); ctx.arc(x, GROUND_Y - 78, 34, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(x - 22, GROUND_Y - 58, 22, 0, 7); ctx.arc(x + 22, GROUND_Y - 58, 22, 0, 7); ctx.fill();
+  }
+}
+function drawPlatform(x, y, w, h) {
+  ctx.fillStyle = '#6b3f1d'; ctx.fillRect(x, y + 6, w, h);          // tierra
+  ctx.fillStyle = '#a76a3c'; ctx.fillRect(x, y + 3, w, h - 3);
+  ctx.fillStyle = '#5ec92e'; ctx.fillRect(x, y, w, 9);              // hierba
+  ctx.fillStyle = '#3da33d';
+  for (let xx = x + 4; xx < x + w - 4; xx += 16) ctx.fillRect(xx, y + 9, 6, 4);
+  ctx.fillStyle = '#7b4929';
+  for (let xx = x + 8; xx < x + w; xx += 26) ctx.fillRect(xx, y + 16, 12, 5);
+}
+function drawBox(b) {
+  ctx.fillStyle = '#c89a5a'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 3; ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
+  ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + b.w, b.y + b.h);
+  ctx.moveTo(b.x + b.w, b.y); ctx.lineTo(b.x, b.y + b.h); ctx.stroke();
+  ctx.fillStyle = '#8a5a2b';
+  ctx.fillRect(b.x + 4, b.y + 4, 6, 6); ctx.fillRect(b.x + b.w - 10, b.y + 4, 6, 6);
+  ctx.fillRect(b.x + 4, b.y + b.h - 10, 6, 6); ctx.fillRect(b.x + b.w - 10, b.y + b.h - 10, 6, 6);
+}
+function drawHouse(hx, platY) {
+  // Casa beige con tejado marrón, sobre su plataforma.
+  ctx.fillStyle = '#f1d29a'; ctx.fillRect(hx - 52, platY - 62, 104, 62);
+  ctx.strokeStyle = '#c8a06a'; ctx.lineWidth = 2; ctx.strokeRect(hx - 52, platY - 62, 104, 62);
+  ctx.fillStyle = '#8a5a2b';
+  ctx.beginPath(); ctx.moveTo(hx - 64, platY - 60); ctx.lineTo(hx, platY - 108); ctx.lineTo(hx + 64, platY - 60); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#5e3a17'; ctx.lineWidth = 3; ctx.stroke();
+  // Ventanas
+  ctx.fillStyle = '#fff0c4';
+  ctx.fillRect(hx - 42, platY - 48, 18, 18); ctx.fillRect(hx + 24, platY - 48, 18, 18);
+  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
+  ctx.strokeRect(hx - 42, platY - 48, 18, 18); ctx.strokeRect(hx + 24, platY - 48, 18, 18);
+  // Puerta en arco (marrón)
+  const d = doorRect(world);
+  ctx.fillStyle = '#6b4423';
+  ctx.beginPath();
+  ctx.moveTo(d.x, d.y + d.h);
+  ctx.lineTo(d.x, d.y + 18);
+  ctx.arc(d.x + d.w / 2, d.y + 18, d.w / 2, Math.PI, 0);
+  ctx.lineTo(d.x + d.w, d.y + d.h);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffd77c'; ctx.beginPath(); ctx.arc(d.x + d.w - 8, d.y + 42, 3, 0, 7); ctx.fill();
+}
+function drawPou() {
+  const cx = player.x + player.w / 2, cy = player.y + player.h / 2;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(player.face, 1);
+  if (floatMode) {
+    // Bola redonda beige/marrón, ojos apretados "> <", boca pequeña.
+    const g = ctx.createRadialGradient(-8, -10, 3, 0, 0, 30);
+    g.addColorStop(0, '#e8bd91'); g.addColorStop(0.7, '#b77a4b'); g.addColorStop(1, '#88552f');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, 27 + Math.sin(frame * 0.12) * 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#714323'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = '#3a2412'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+    ctx.beginPath(); // ojos "> <"
+    ctx.moveTo(-14, -10); ctx.lineTo(-8, -6); ctx.lineTo(-14, -2);
+    ctx.moveTo(14, -10); ctx.lineTo(8, -6); ctx.lineTo(14, -2);
+    ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0, 8, 4, 5, 0, 0, 7); ctx.stroke(); // boca pequeña
+  } else {
+    // Masa triangular/redondeada marrón, 2 ojos grandes, sonrisa.
+    const squash = player.ground ? Math.sin(frame * 0.16) * 0.03 : 0;
+    ctx.scale(1 + squash, 1 - squash);
+    const g = ctx.createLinearGradient(-22, -24, 22, 26);
+    g.addColorStop(0, '#c08a54'); g.addColorStop(0.5, '#a66b3d'); g.addColorStop(1, '#7d4929');
+    ctx.fillStyle = g; ctx.strokeStyle = '#5c351f'; ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.moveTo(-22, 20); ctx.quadraticCurveTo(-27, 8, -21, -10);
+    ctx.quadraticCurveTo(-17, -26, -7, -28); ctx.quadraticCurveTo(0, -33, 7, -28);
+    ctx.quadraticCurveTo(20, -24, 23, -7); ctx.quadraticCurveTo(28, 10, 21, 21);
+    ctx.quadraticCurveTo(12, 29, -1, 28); ctx.quadraticCurveTo(-15, 28, -22, 20);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.globalAlpha = 0.16; ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(-10, -10, 5, 11, -0.2, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#fffdf6';
+    ctx.beginPath();
+    ctx.ellipse(-8, -10, 7, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(8, -10, 7, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#211710';
+    ctx.beginPath(); ctx.arc(-7, -9, 3.2, 0, 7); ctx.arc(8, -9, 3.2, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(-8, -10, 1.3, 0, 7); ctx.arc(7, -10, 1.3, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#60351f'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-4, 5); ctx.quadraticCurveTo(1, 10, 6, 4); ctx.stroke();
+  }
+  ctx.restore();
+}
+function draw() {
+  if (!ctx || !world) return;
+  const cw = canvas.width, ch = canvas.height;
+  const scale = Math.min(cw / W, ch / H);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
+  ctx.setTransform(scale, 0, 0, scale, Math.floor((cw - W * scale) / 2), Math.floor((ch - H * scale) / 2));
+  drawSky();
+  for (const p of world.plats) drawPlatform(p[0], p[1], p[2], p[3]);
+  for (const m of world.moving) drawPlatform(m.x, m.y, m.w, m.h);
+  for (const b of world.boxes) drawBox(b);
+  drawHouse(world.house.x, world.house.platY);
+  drawPou();
+  for (const q of particles) {
+    if (q.life <= 0) continue;
+    ctx.globalAlpha = clamp(q.life / q.max, 0, 1);
+    ctx.fillStyle = '#e2fbff';
+    ctx.beginPath(); ctx.arc(q.x, q.y, q.size, 0, 7); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  if (floatMode) {
+    ctx.fillStyle = 'rgba(20,90,115,0.8)';
+    ctx.beginPath(); ctx.roundRect(16, 15, 158, 32, 12); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 15px system-ui, sans-serif';
+    ctx.fillText('MODO GLOBO', 27, 36);
+  }
+}
+
+/* ---------- Música (WebAudio simple, melodía alegre en bucle) ---------- */
+const Music = (() => {
+  let ac = null, timer = null, step = 0;
+  const NOTES = [523, 659, 784, 659, 587, 698, 880, 784, 659, 784, 1047, 784, 880, 784, 659, 587];
+  function note(freq, when, dur) {
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = 'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(0.08, when + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    o.connect(g); g.connect(ac.destination);
+    o.start(when); o.stop(when + dur + 0.05);
+  }
+  function start() {
+    if (!musicOn || timer) return;
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      const tick = () => {
+        if (!musicOn) return;
+        note(NOTES[step % NOTES.length], ac.currentTime, 0.42);
+        step++;
+        timer = setTimeout(tick, 300);
+      };
+      tick();
+    } catch (e) { /* sin audio disponible */ }
+  }
+  function stop() { if (timer) { clearTimeout(timer); timer = null; } }
+  function jingle() {
+    if (!musicOn) return;
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      [523, 659, 784, 1047].forEach((f, i) => note(f, ac.currentTime + i * 0.12, 0.3));
+    } catch (e) {}
+  }
+  return {
+    start, stop, jingle,
+    toggle() {
+      musicOn = !musicOn;
+      const b = $('music-btn');
+      b.classList.toggle('off', !musicOn);
+      b.setAttribute('aria-pressed', String(musicOn));
+      if (musicOn) start(); else stop();
+      return musicOn;
+    },
+  };
+})();
+
+/* ---------- Controles táctiles (multi-toque) ---------- */
+function bindHold(id, onDown, onUp) {
+  const b = $(id);
+  const down = e => {
+    e.preventDefault();
+    try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    b.classList.add('pressed');
+    onDown();
+    Music.start();
+  };
+  const up = () => { b.classList.remove('pressed'); onUp(); };
+  b.addEventListener('pointerdown', down);
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, up));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+bindHold('left-btn', () => { leftHeld = true; }, () => { leftHeld = false; });
+bindHold('right-btn', () => { rightHeld = true; }, () => { rightHeld = false; });
+bindHold('jump-btn', () => { jump(); }, () => {});
+$('float-btn').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  toggleFloat();
+  Music.start();
+});
+
+/* ---------- Botones de pantallas ---------- */
+$('play-btn').addEventListener('click', () => { Music.start(); requestGyroPermission(); showStory(); });
+$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); showLevels(); });
+$('levels-back-btn').addEventListener('click', showTitle);
+$('complete-levels-btn').addEventListener('click', showLevels);
+$('complete-retry-btn').addEventListener('click', () => startLevel(completedLevel));
+$('complete-next-btn').addEventListener('click', () => startLevel(Math.min(LEVEL_COUNT - 1, completedLevel + 1)));
+$('pause-btn').addEventListener('click', () => {
+  if (state === 'playing') pauseGame();
+  else if (state === 'paused') resumeGame();
+});
+$('resume-btn').addEventListener('click', resumeGame);
+$('pause-levels-btn').addEventListener('click', showLevels);
+$('pause-title-btn').addEventListener('click', showTitle);
+$('music-btn').addEventListener('click', () => Music.toggle());
+
+/* ---------- Ajustes y emergente del giroscopio ---------- */
+$('settings-btn').addEventListener('click', openSettings);
+$('pause-settings-btn').addEventListener('click', openSettings);
+$('settings-close-btn').addEventListener('click', closeSettings);
+$('setting-gyro-btn').addEventListener('click', () => setControlMode('gyro'));
+$('setting-buttons-btn').addEventListener('click', () => setControlMode('buttons'));
+$('gyro-use-btn').addEventListener('click', () => chooseGyroMode('gyro'));
+$('gyro-buttons-btn').addEventListener('click', () => chooseGyroMode('buttons'));
+
+/* ---------- Teclado (flechas + Z; X es alias) ---------- */
+window.addEventListener('keydown', e => {
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+  if (e.repeat) return;
+  if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = true;
+  if (e.key === 'ArrowRight' || e.key === 'd') rightHeld = true;
+  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') jump();
+  const k = e.key.toLowerCase();
+  if (k === 'z' || k === 'x') toggleFloat(); // Z es la original; X es alias
+  if (e.key === 'Escape' || e.key === 'p') {
+    if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
+  }
+  if (state === 'title' && e.key === 'Enter') showStory();
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = false;
+  if (e.key === 'ArrowRight' || e.key === 'd') rightHeld = false;
+});
+
+/* ---------- Arranque ---------- */
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  draw();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+loadProgress();
+$('best').textContent = String(best);
+applyControlMode();
+setupLevel(0);
+showTitle();
+resize();
+loadRemoteProgress().then(() => { $('best').textContent = String(best); }).catch(() => {});
+
+/* Hooks para pruebas (no afectan al juego). */
+window.POU_TEST = {
+  buildLevel, doorRect, starsFor, SCORE_START,
+  get state() { return state; },
+  get level() { return level; },
+  get score() { return score; },
+  get totalScore() { return totalScore; },
+  get unlocked() { return unlocked; },
+  get floatMode() { return floatMode; },
+  get player() { return player; },
+  get world() { return world; },
+  startLevel, setupLevel, update, jump, toggleFloat, completeLevel,
+  setHeld(l, r) { leftHeld = l; rightHeld = r; },
+  setRunning(v) { running = v; state = v ? 'playing' : state; },
+  // Giroscopio (para pruebas)
+  get controlMode() { return controlMode; },
+  get gyroAvailable() { return gyroAvailable; },
+  get tiltX() { return tiltX; },
+  get tiltY() { return tiltY; },
+  get gyroPopupOpen() { return gyroPopupOpen; },
+  setControlMode, maybeShowGyroPopup,
+  simulateOrientation(gamma, beta) { onDeviceOrientation({ gamma, beta }); },
+};
 })();

@@ -1,22 +1,45 @@
 # Pou de regreso a casa con Liam
 
-Juego móvil vertical inspirado en plataformas de salto: guía a Pou con inclinación del teléfono o controles táctiles, rebota sobre plataformas y consigue la mayor puntuación posible.
+Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**: plataformas lateral fiel al original, con controles táctiles para Android. Todo el arte se dibuja por código (Canvas propio); no se usa ningún asset del SWF original.
+
+## El juego
+- **Pantalla de título** con el logo «POU BACK HOME», Pou grande y botón de play, seguida de la **historia** en inglés del original y un **selector de 24 niveles** (4 filas × 6 columnas; solo el nivel 1 desbloqueado al inicio, el resto con candado).
+- **Mecánica del original:** camina con las flechas, salta con flecha arriba, pulsa **Z** para transformarte en bola y **flotar subiendo de forma continua** (izquierda/derecha te desplazan mientras flotas); pulsa Z de nuevo para volver a la forma normal y caer. La puerta de la casa **nunca está bloqueada**: al tocarla, el nivel se completa.
+- **Score:** cada nivel empieza en **3000 puntos** y baja ~25 por segundo. Al completar el nivel, el score restante se suma al total. Estrellas por score restante: ≥2000 → 3, ≥1000 → 2, si no 1. La pantalla de fin de nivel conserva el texto del original: «LEVEL COPLETE».
+- **Caer no pierde el nivel:** si Pou cae fuera del mundo, reaparece en el inicio del nivel con −100 puntos.
+- **Niveles 1 y 2** reproducen lo observado en el original (nivel 1: casa en plataforma flotante a la derecha; nivel 2: plataforma larga con pilar central y caja de madera en el extremo izquierdo). Los niveles 3–24 son diseños propios con dificultad creciente (plataformas más altas y separadas, más cajas, plataformas móviles desde el nivel 6); todos se pueden completar, y flotar garantiza llegar a la casa.
+- **Progreso:** niveles desbloqueados, score total y récord se guardan en `localStorage` (`pou-progress`, `pou-best`). Opcionalmente se sincroniza con Supabase (tabla `user_progress`, solo con sesión iniciada); sin Supabase el juego funciona igual.
+- **Música:** botón ♪ con una melodía sencilla generada por WebAudio (sin archivos de audio).
+
+## Controles
+| Acción | Táctil (Android) | Teclado |
+|---|---|---|
+| Caminar | ◀ ▶ (izquierda de la barra) | ← → |
+| Saltar | SALTAR | ↑ (o Espacio) |
+| Flotar (interruptor) | FLOTAR (tecla Z) | Z (X también funciona, como decía la página en español; la original es Z) |
+| Pausa | ❚❚ | Esc / P |
+
+Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo** (por ejemplo, caminar + flotar a la vez). Se recomienda jugar en horizontal (paisaje).
+
+## Giroscopio (opcional)
+En los teléfonos que lo tienen, **flotar también se puede controlar inclinando el teléfono**: a los lados para moverte, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo se sigue usando el botón FLOTAR (o la tecla Z).
+- Al empezar a jugar, si se detecta giroscopio aparece un **mensaje emergente** que explica cómo flotar con él y que se puede cambiar en Ajustes.
+- En **Ajustes ⚙** (botón en la cabecera o en la pausa) se puede cambiar en cualquier momento entre **Giroscopio** y **Botones**. Si el teléfono no tiene giroscopio, o no se detecta, el juego usa los botones y la opción de giroscopio aparece desactivada.
+- En modo giroscopio los botones ◀ ▶ se ocultan (los sustituye la inclinación) y quedan SALTAR y FLOTAR. El teclado sigue funcionando igual en ambos modos.
 
 ## Desarrollo
-- HTML5 Canvas y JavaScript Vanilla, sin framework de juego.
-- Diseño portrait para teléfonos, físicas de gravedad/rebote, envoltura horizontal, partículas y reutilización de plataformas/partículas.
-- Los controles táctiles aparecen automáticamente si el sensor de orientación no está disponible.
-- Capacitor permite empaquetar el juego web como aplicación Android.
-- La tabla opcional de récords usa Supabase. La app funciona sin configurarla y guarda récords localmente.
+- HTML5 Canvas y JavaScript Vanilla, sin framework de juego. Canvas interno 960×720 (4:3).
+- Archivos: `www/index.html`, `www/style.css`, `www/game.js`. Configuración opcional de Supabase en `www/supabase-config.js`.
+- Capacitor permite empaquetar el juego web como aplicación Android (`com.pou.regresoacasa`).
 
 ## Ejecutar localmente
-Sirve la carpeta raíz con cualquier servidor estático o abre `www/index.html`. Para Android se usa Capacitor y la compilación automatizada de GitHub Actions.
+Sirve la carpeta `www` con cualquier servidor estático (por ejemplo `npx serve www`) o abre `www/index.html`.
 
 ## Supabase (opcional)
-Crea la tabla `highscores` con la migración SQL de `supabase/migrations/202610250001_highscores.sql`. En Vercel configura `SUPABASE_URL` y `SUPABASE_ANON_KEY` (clave publicable/anon, nunca service_role). Para sitio estático, copia la configuración pública en `www/supabase-config.js`; no incluyas claves secretas. RLS permite solo insertar una puntuación no negativa con metadatos limitados y lectura pública de puntuaciones.
+Las migraciones están en `supabase/migrations/` (`user_progress` para el progreso por usuario con RLS). La app funciona sin configurarlo y guarda el progreso localmente. En `www/supabase-config.js` solo va la clave publicable/anon; nunca un `service_role`.
 
 ## APK Android
-Cada push a `main) ejecuta el flujo `.github/workflows/compile-apk.yml`. Abre la pestaña Actions del repositorio y descarga el artifact `Pou-Regreso-A-Casa-Debug.apk` del workflow completado. El APK debug es de pruebas y no está firmado para distribución en Play Store.
+Cada push a `main` ejecuta el flujo `.github/workflows/compile-apk.yml`. Abre la pestaña Actions del repositorio y descarga el artifact `Pou-Regreso-A-Casa-Debug.apk` del workflow completado. El APK debug es de pruebas y no está firmado para distribución en Play Store.
 
 ### Guía de Instalación del APK en Android (Evitar Bloqueo de Play Protect)
 1. Descarga `Pou-Regreso-A-Casa-Debug.apk` desde **Actions → ejecución completada → Artifacts**.
