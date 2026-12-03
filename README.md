@@ -9,28 +9,40 @@ Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**
 - **Caer no pierde el nivel:** si Pou cae fuera del mundo, reaparece en el inicio del nivel con −100 puntos.
 - **Niveles 1 y 2** reproducen lo observado en el original (nivel 1: casa en plataforma flotante a la derecha; nivel 2: plataforma larga con pilar central y caja de madera en el extremo izquierdo). Los niveles 3–24 son diseños propios con dificultad creciente (plataformas más altas y separadas, más cajas, plataformas móviles desde el nivel 6); todos se pueden completar, y flotar garantiza llegar a la casa.
 - **Progreso:** niveles desbloqueados, score total y récord se guardan en `localStorage` (`pou-progress`, `pou-best`). Opcionalmente se sincroniza con Supabase (tabla `user_progress`, solo con sesión iniciada); sin Supabase el juego funciona igual.
-- **Música:** botón ♪ con una melodía sencilla generada por WebAudio (sin archivos de audio).
+- **Música:** melodía sencilla generada por WebAudio (sin archivos de audio), con interruptor en el menú de pausa.
+- **Siempre horizontal:** al pulsar Jugar y al empezar cada nivel el juego intenta bloquear la orientación a paisaje (plugin de Capacitor ScreenOrientation en la APK; si no, la API web `screen.orientation`). Si el bloqueo falla y el teléfono está en vertical, aparece el aviso «Gira el teléfono para jugar en horizontal».
+- **Pantalla completa:** el juego ocupa todo el viewport; el HUD (pausa, nombre, LEVELS y SCORE, en pequeño) y los controles van superpuestos dentro del juego. El cielo, los árboles y el suelo se dibujan a lo ancho de toda la pantalla, sin franjas negras. Los menús (título, historia, niveles, pausa, fin de nivel) caben siempre en el área visible y la barra de instrucciones nunca los tapa.
 
 ## Controles
 | Acción | Táctil (Android) | Teclado |
 |---|---|---|
-| Caminar | ◀ ▶ (izquierda de la barra) | ← → |
+| Caminar | ◀ ▶ o joystick por arrastre (esquina inferior izquierda) | ← → |
 | Saltar | SALTAR | ↑ (o Espacio) |
 | Flotar (interruptor) | FLOTAR (tecla Z) | Z (X también funciona, como decía la página en español; la original es Z) |
-| Pausa | ❚❚ | Esc / P |
+| Pausa | ❚❚ (arriba a la izquierda) | Esc / P |
 
-Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo** (por ejemplo, caminar + flotar a la vez). Se recomienda jugar en horizontal (paisaje).
+Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo** (por ejemplo, caminar + flotar a la vez).
+
+### Esquemas de control táctil (en Ajustes)
+- **Flechas:** ◀ ▶ a la izquierda, SALTAR y FLOTAR a la derecha.
+- **Arrastre:** en la esquina inferior izquierda aparece un joystick (base circular + perilla que sigue al dedo): al presionar y arrastrar, Pou se mueve según el desplazamiento horizontal (analógico, con zona muerta). A la derecha quedan solo FLOTAR y SALTAR. El teclado sigue funcionando en ambos esquemas.
+
+### Personalizar los botones (en Ajustes → Editar controles)
+Cada botón (Izquierda, Derecha, Saltar, Flotar y Joystick) se puede **arrastrar con el dedo** a su sitio y **cambiar de tamaño por separado** (− / +, de 0.7× a 1.6×, en pasos de 0.1). La posición (en % del área de juego) y el tamaño se guardan por botón en `localStorage` (`pou-btn-layout`) y se aplican al cargar. «Restablecer controles» borra ese guardado y vuelve a la posición y tamaño por defecto. En modo edición los botones no actúan como controles hasta tocar LISTO.
+
+### Menú de pausa
+El botón ❚❚ del HUD abre la pausa, que contiene: **CONTINUAR** (reanuda el juego y cierra el menú), **MÚSICA** (interruptor on/off), **AJUSTES**, **NIVELES** y **TÍTULO**. El récord se muestra en la pausa y en el selector de niveles.
 
 ## Giroscopio (opcional)
 En los teléfonos que lo tienen, **flotar también se puede controlar inclinando el teléfono**: a los lados para moverte, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo se sigue usando el botón FLOTAR (o la tecla Z).
 - Al empezar a jugar, si se detecta giroscopio aparece un **mensaje emergente** que explica cómo flotar con él y que se puede cambiar en Ajustes.
-- En **Ajustes ⚙** (botón en la cabecera o en la pausa) se puede cambiar en cualquier momento entre **Giroscopio** y **Botones**. Si el teléfono no tiene giroscopio, o no se detecta, el juego usa los botones y la opción de giroscopio aparece desactivada.
-- En modo giroscopio los botones ◀ ▶ se ocultan (los sustituye la inclinación) y quedan SALTAR y FLOTAR. El teclado sigue funcionando igual en ambos modos.
+- En **Ajustes ⚙** (dentro del menú de pausa) se puede cambiar en cualquier momento entre **Giroscopio** y **Botones**. Si el teléfono no tiene giroscopio, o no se detecta, el juego usa los botones y la opción de giroscopio aparece desactivada.
+- En modo giroscopio los botones ◀ ▶ y el joystick se ocultan (los sustituye la inclinación) y quedan SALTAR y FLOTAR. El teclado sigue funcionando igual en ambos modos.
 
 ## Desarrollo
-- HTML5 Canvas y JavaScript Vanilla, sin framework de juego. Canvas interno 960×720 (4:3).
+- HTML5 Canvas y JavaScript Vanilla, sin framework de juego. Canvas interno 960×720 (4:3), con el fondo extendido a lo ancho de toda la pantalla.
 - Archivos: `www/index.html`, `www/style.css`, `www/game.js`. Configuración opcional de Supabase en `www/supabase-config.js`.
-- Capacitor permite empaquetar el juego web como aplicación Android (`com.pou.regresoacasa`).
+- Capacitor permite empaquetar el juego web como aplicación Android (`com.pou.regresoacasa`). El bloqueo de orientación usa el plugin `@capacitor/screen-orientation` (^7.0.4, la última 7.x; se activa con `cap sync` en el build de Actions).
 
 ## Ejecutar localmente
 Sirve la carpeta `www` con cualquier servidor estático (por ejemplo `npx serve www`) o abre `www/index.html`.

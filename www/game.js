@@ -5,6 +5,15 @@
    Controles: flechas del teclado + Z para flotar (X es alias, porque la
    página en español decía X; en el juego original la tecla es Z),
    y botones táctiles grandes en Android (multi-toque).
+   Esquemas táctiles: 'arrows' (◀ ▶) o 'drag' (joystick por arrastre
+   en la esquina inferior izquierda + SALTAR y FLOTAR a la derecha).
+   Los botones se pueden mover de sitio y cambiar de tamaño por
+   separado en Ajustes (se guarda en localStorage 'pou-btn-layout').
+   El juego es siempre horizontal: al pulsar Jugar y al empezar cada
+   nivel se intenta bloquear la orientación a paisaje (plugin de
+   Capacitor ScreenOrientation si está, si no screen.orientation).
+   El canvas ocupa toda la pantalla: el fondo (cielo, árboles, suelo)
+   se dibuja a lo ancho de todo el canvas, sin franjas negras.
    Giroscopio (si el teléfono lo tiene): inclinar el teléfono mueve
    a Pou y, mientras flota, controla la subida/bajada; se puede
    cambiar entre giroscopio y botones en Ajustes, y al detectar
@@ -67,6 +76,265 @@ let world = null, player = null, particles = [];
 let musicOn = true;
 let completedLevel = 0;          // índice del nivel recién completado
 let levelStars = 0;
+
+/* ---------- Orientación horizontal ---------- */
+let landscapeLocked = false;     // true si el bloqueo a paisaje tuvo éxito
+let landscapeLockTried = false;
+async function lockLandscape() {
+  landscapeLockTried = true;
+  try {
+    // 1) Plugin de Capacitor (APK Android, @capacitor/screen-orientation).
+    const cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
+    if (cap && typeof cap.lock === 'function') {
+      await cap.lock({ orientation: 'landscape' });
+      landscapeLocked = true; updateRotateHint(); return true;
+    }
+  } catch (e) { /* cae al siguiente método */ }
+  try {
+    // 2) API web estándar (navegador / WebView).
+    if (screen.orientation && typeof screen.orientation.lock === 'function') {
+      await screen.orientation.lock('landscape');
+      landscapeLocked = true; updateRotateHint(); return true;
+    }
+  } catch (e) { /* el bloqueo no se pudo aplicar */ }
+  landscapeLocked = false; updateRotateHint(); return false;
+}
+function isPortrait() {
+  try { return window.innerHeight > window.innerWidth; } catch (e) { return false; }
+}
+function updateRotateHint() {
+  const el = $('rotate-hint');
+  if (!el) return;
+  // Solo se muestra si la pantalla está en vertical y el bloqueo falló.
+  el.classList.toggle('hidden', !(isPortrait() && !landscapeLocked));
+}
+
+/* ---------- Esquema de control táctil: 'arrows' | 'drag' ---------- */
+let controlScheme = 'arrows';
+try {
+  const s = localStorage.getItem('pou-control-scheme');
+  if (s === 'drag' || s === 'arrows') controlScheme = s;
+} catch (e) {}
+let joyX = 0;                    // desplazamiento horizontal del joystick (-1..1)
+let joyActiveId = null;          // pointerId del dedo que mueve el joystick
+function setControlScheme(scheme) {
+  controlScheme = (scheme === 'drag') ? 'drag' : 'arrows';
+  try { localStorage.setItem('pou-control-scheme', controlScheme); } catch (e) {}
+  applyControlScheme();
+}
+function applyControlScheme() {
+  document.getElementById('game-shell').classList.toggle('scheme-drag', controlScheme === 'drag');
+  const a = $('scheme-arrows-btn'), d = $('scheme-drag-btn');
+  if (a) a.classList.toggle('selected', controlScheme === 'arrows');
+  if (d) d.classList.toggle('selected', controlScheme === 'drag');
+  updateJoystickVisibility();
+}
+function updateJoystickVisibility() {
+  const j = $('joystick');
+  if (!j) return;
+  // Visible solo en modo arrastre y cuando el giroscopio no lo sustituye.
+  const show = controlScheme === 'drag' && !(controlMode === 'gyro' && gyroAvailable);
+  j.classList.toggle('hidden', !show);
+}
+
+/* ---------- Aviso temporal (toast) dentro del juego ---------- */
+let toastTimer = null;
+function showToast(text) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.remove('hidden');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+}
+
+/* ---------- Posición y tamaño de los botones (por botón) ---------- */
+const BTN_DEFS = [
+  { id: 'left-btn', label: 'Izquierda' },
+  { id: 'right-btn', label: 'Derecha' },
+  { id: 'jump-btn', label: 'Saltar' },
+  { id: 'float-btn', label: 'Flotar' },
+  { id: 'joystick', label: 'Joystick' },
+];
+const DEFAULT_BTN_LAYOUT = {
+  'left-btn': { xPct: 7, yPct: 86, scale: 1 },
+  'right-btn': { xPct: 19, yPct: 86, scale: 1 },
+  'jump-btn': { xPct: 81, yPct: 86, scale: 1 },
+  'float-btn': { xPct: 93, yPct: 86, scale: 1 },
+  'joystick': { xPct: 12, yPct: 84, scale: 1 },
+};
+const BTN_SCALE_MIN = 0.7, BTN_SCALE_MAX = 1.6;
+let btnLayout = {};
+let editing = false;             // modo edición de controles
+let editReturnState = 'title';
+function cloneLayout(src) {
+  const out = {};
+  for (const d of BTN_DEFS) out[d.id] = { ...DEFAULT_BTN_LAYOUT[d.id], ...(src[d.id] || {}) };
+  return out;
+}
+function loadBtnLayout() {
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem('pou-btn-layout') || '{}') || {}; } catch (e) { stored = {}; }
+  btnLayout = cloneLayout(stored);
+  for (const d of BTN_DEFS) {
+    const l = btnLayout[d.id];
+    l.xPct = clamp(+l.xPct || 0, 4, 96);
+    l.yPct = clamp(+l.yPct || 0, 12, 96);
+    l.scale = clamp(Math.round((+l.scale || 1) * 10) / 10, BTN_SCALE_MIN, BTN_SCALE_MAX);
+  }
+}
+function saveBtnLayout() {
+  try { localStorage.setItem('pou-btn-layout', JSON.stringify(btnLayout)); } catch (e) {}
+}
+function applyBtnLayout() {
+  for (const d of BTN_DEFS) {
+    const el = $(d.id);
+    if (!el) continue;
+    const l = btnLayout[d.id];
+    el.style.position = 'absolute';
+    el.style.left = l.xPct + '%';
+    el.style.top = l.yPct + '%';
+    el.style.transform = 'translate(-50%,-50%) scale(' + l.scale + ')';
+    el.style.margin = '0';
+  }
+  updateBtnSizeLabels();
+}
+function updateBtnSizeLabels() {
+  for (const d of BTN_DEFS) {
+    const el = $('size-val-' + d.id);
+    if (el) el.textContent = btnLayout[d.id].scale.toFixed(1) + '×';
+  }
+}
+function setBtnScale(id, scale) {
+  if (!btnLayout[id]) return;
+  btnLayout[id].scale = clamp(Math.round(scale * 10) / 10, BTN_SCALE_MIN, BTN_SCALE_MAX);
+  saveBtnLayout();
+  applyBtnLayout();
+}
+function resetBtnLayout() {
+  try { localStorage.removeItem('pou-btn-layout'); } catch (e) {}
+  btnLayout = cloneLayout({});
+  applyBtnLayout();
+}
+function buildBtnSizeList() {
+  const list = $('btn-size-list');
+  if (!list) return;
+  list.innerHTML = '';
+  for (const d of BTN_DEFS) {
+    const row = document.createElement('div');
+    row.className = 'btn-size-row';
+    const label = document.createElement('span');
+    label.className = 'btn-size-label';
+    label.textContent = d.label;
+    const ctl = document.createElement('div');
+    ctl.className = 'btn-size-ctl';
+    const minus = document.createElement('button');
+    minus.type = 'button'; minus.textContent = '−';
+    minus.setAttribute('aria-label', 'Hacer más pequeño: ' + d.label);
+    minus.addEventListener('click', () => setBtnScale(d.id, btnLayout[d.id].scale - 0.1));
+    const val = document.createElement('span');
+    val.className = 'btn-size-val';
+    val.id = 'size-val-' + d.id;
+    const plus = document.createElement('button');
+    plus.type = 'button'; plus.textContent = '+';
+    plus.setAttribute('aria-label', 'Hacer más grande: ' + d.label);
+    plus.addEventListener('click', () => setBtnScale(d.id, btnLayout[d.id].scale + 0.1));
+    ctl.appendChild(minus); ctl.appendChild(val); ctl.appendChild(plus);
+    row.appendChild(label); row.appendChild(ctl);
+    list.appendChild(row);
+  }
+  updateBtnSizeLabels();
+}
+// Arrastre de botones en modo edición: mueve el botón por % del área de juego.
+function setupEditDrag(id) {
+  const el = $(id);
+  if (!el) return;
+  let dragId = null;
+  const frame = $('game-frame');
+  const move = e => {
+    if (dragId !== e.pointerId) return;
+    const r = frame.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const xPct = clamp((e.clientX - r.left) / r.width * 100, 4, 96);
+    // Reserva ~70px arriba para no tapar el HUD.
+    const yMin = clamp(70 / r.height * 100, 12, 30);
+    const yPct = clamp((e.clientY - r.top) / r.height * 100, yMin, 96);
+    btnLayout[id].xPct = Math.round(xPct * 10) / 10;
+    btnLayout[id].yPct = Math.round(yPct * 10) / 10;
+    applyBtnLayout();
+  };
+  el.addEventListener('pointerdown', e => {
+    if (!editing) return;
+    e.preventDefault();
+    e.stopImmediatePropagation(); // que no se disparen los controles normales
+    dragId = e.pointerId;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    el.classList.add('pressed');
+  });
+  el.addEventListener('pointermove', move);
+  const end = e => {
+    if (dragId !== e.pointerId) return;
+    dragId = null;
+    el.classList.remove('pressed');
+    saveBtnLayout();
+  };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => el.addEventListener(ev, end));
+}
+function enterEditMode() {
+  editReturnState = state;
+  if (state === 'playing') running = false;
+  editing = true;
+  settingsOpen = false;
+  $('settings-screen').classList.add('hidden');
+  document.getElementById('game-shell').classList.add('editing');
+  $('edit-hint').classList.remove('hidden');
+}
+function exitEditMode() {
+  editing = false;
+  document.getElementById('game-shell').classList.remove('editing');
+  $('edit-hint').classList.add('hidden');
+  // Se vuelve a Ajustes, de donde se entró.
+  settingsOpen = true;
+  updateGyroStatus();
+  $('settings-screen').classList.remove('hidden');
+}
+
+/* ---------- Joystick por arrastre (esquema 'drag') ---------- */
+function setupJoystick() {
+  const base = $('joystick'), knob = $('joystick-knob');
+  if (!base || !knob) return;
+  const center = () => {
+    const r = base.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, radius: Math.max(20, r.width / 2) };
+  };
+  const move = e => {
+    if (joyActiveId !== e.pointerId) return;
+    const c = center();
+    let dx = (e.clientX - c.x) / c.radius;
+    let dy = (e.clientY - c.y) / c.radius;
+    const len = Math.hypot(dx, dy);
+    if (len > 1) { dx /= len; dy /= len; }
+    joyX = dx;
+    knob.style.transform = 'translate(calc(-50% + ' + (dx * c.radius * 0.55) + 'px), calc(-50% + ' + (dy * c.radius * 0.55) + 'px))';
+  };
+  base.addEventListener('pointerdown', e => {
+    if (editing) return; // en modo edición el botón se arrastra, no mueve a Pou
+    e.preventDefault();
+    joyActiveId = e.pointerId;
+    try { base.setPointerCapture(e.pointerId); } catch (err) {}
+    move(e);
+    Music.start();
+  });
+  base.addEventListener('pointermove', move);
+  const end = e => {
+    if (joyActiveId !== e.pointerId) return;
+    joyActiveId = null;
+    joyX = 0;
+    knob.style.transform = 'translate(-50%,-50%)';
+  };
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => base.addEventListener(ev, end));
+  base.addEventListener('contextmenu', e => e.preventDefault());
+}
 
 /* ---------- Giroscopio / modo de control ---------- */
 // 'buttons' = botones táctiles ◀ ▶ (siempre disponible).
@@ -149,11 +417,7 @@ function applyControlMode() {
   btnBtn.classList.toggle('selected', controlMode === 'buttons');
   gyroBtn.disabled = !gyroAvailable;
   updateGyroStatus();
-  if (state === 'playing') {
-    $('status').textContent = (controlMode === 'gyro' && gyroAvailable)
-      ? 'Giroscopio activo: inclina el teléfono para moverte y flotar'
-      : 'Nivel ' + (level + 1) + ' · llega a la casa';
-  }
+  updateJoystickVisibility();
 }
 function updateGyroStatus() {
   const el = $('gyro-status');
@@ -167,6 +431,9 @@ function setControlMode(mode) {
   hasStoredChoice = true;
   try { localStorage.setItem('pou-control-mode', controlMode); } catch (e) {}
   applyControlMode();
+  if (controlMode === 'gyro' && gyroAvailable && state === 'playing') {
+    showToast('Giroscopio activo: inclina el teléfono para moverte y flotar');
+  }
 }
 // iOS pide permiso para el giroscopio dentro de un gesto del usuario.
 async function requestGyroPermission() {
@@ -317,9 +584,19 @@ function setupLevel(idx) {
   $('level-label').textContent = String(idx + 1);
   $('score').textContent = String(score);
   const hint = $('hint-bar');
-  if (world.hint) { hint.textContent = world.hint; hint.classList.remove('hidden'); }
-  else hint.classList.add('hidden');
-  $('status').textContent = 'Nivel ' + (idx + 1) + ' · llega a la casa';
+  if (world.hint) { hint.textContent = world.hint; }
+  else hint.textContent = '';
+  updateHintVisibility();
+  $('pause-status').textContent = 'Nivel ' + (idx + 1) + ' · llega a la casa';
+}
+
+/* La barra de instrucciones nunca tapa un menú: se oculta mientras
+   haya un overlay abierto (título, historia, niveles, pausa, fin). */
+function updateHintVisibility() {
+  const hint = $('hint-bar');
+  const overlayOpen = state !== 'playing';
+  const show = !overlayOpen && !!world && !!world.hint;
+  hint.classList.toggle('hidden', !show);
 }
 
 function showOnly(id) {
@@ -332,12 +609,14 @@ function showOnly(id) {
   $('settings-screen').classList.add('hidden');
   gyroPopupOpen = false;
   settingsOpen = false;
+  updateHintVisibility();
 }
 function showTitle() { state = 'title'; running = false; showOnly('title-screen'); draw(); }
 function showStory() { state = 'story'; showOnly('story-screen'); }
 function showLevels() {
   state = 'levelSelect'; running = false;
   $('total-score').textContent = String(totalScore);
+  updateBestLabels();
   const grid = $('level-grid');
   grid.innerHTML = '';
   for (let i = 0; i < LEVEL_COUNT; i++) {
@@ -356,6 +635,7 @@ function startLevel(idx) {
   setupLevel(idx);
   state = 'playing';
   showOnly(null);
+  lockLandscape(); // siempre horizontal al empezar cada nivel
   gyroCalibrated = false; // la postura neutra se toma del primer evento de giroscopio del nivel
   applyControlMode();
   running = true;
@@ -386,7 +666,7 @@ function completeLevel() {
   best = Math.max(best, totalScore);
   unlocked = Math.max(unlocked, Math.min(LEVEL_COUNT, level + 2));
   saveProgress();
-  $('best').textContent = String(best);
+  updateBestLabels();
   $('level-score').textContent = String(Math.floor(score));
   $('complete-total-score').textContent = String(totalScore);
   const starsEl = $('stars');
@@ -420,12 +700,15 @@ function updateFloatButton() {
   b.classList.toggle('on', floatMode);
   b.setAttribute('aria-pressed', String(floatMode));
 }
+function updateBestLabels() {
+  document.querySelectorAll('.best-label').forEach(el => { el.textContent = String(best); });
+}
 function respawn() {
   player.x = world.spawn.x; player.y = world.spawn.y;
   player.vx = 0; player.vy = 0;
   setFloat(false);
   score = Math.max(0, score - FALL_PENALTY);
-  $('status').textContent = '¡Pou cayó! Vuelve a intentarlo (−' + FALL_PENALTY + ')';
+  showToast('¡Pou cayó! Vuelve a intentarlo (−' + FALL_PENALTY + ')');
 }
 function emitParticle() {
   particles.push({
@@ -450,9 +733,11 @@ function update(dt) {
     if (player.groundPlat === m) player.y += m.y - prevY;
   }
 
-  // Dirección horizontal: botones/teclado, o inclinación si el modo es giroscopio.
-  // Los botones y el teclado tienen prioridad cuando se están usando.
+  // Dirección horizontal: botones/teclado, joystick por arrastre,
+  // o inclinación si el modo es giroscopio. Prioridad: botones/teclado,
+  // luego joystick, y el giroscopio solo si no se usa nada más.
   let dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+  if (dirX === 0 && controlScheme === 'drag' && Math.abs(joyX) > 0.12) dirX = joyX;
   if (dirX === 0 && controlMode === 'gyro' && gyroAvailable) {
     dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
   }
@@ -550,26 +835,37 @@ function loop(t) {
 }
 
 /* ---------- Dibujo (todo por código) ---------- */
-function drawSky() {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
+/* Fondo a lo ancho de TODO el canvas: sin franjas negras. El cielo usa
+   el mismo degradado alineado con el área de juego, y el suelo y los
+   árboles se extienden a los lados del mundo (960x720 centrado). */
+function drawFullBackground(cw, ch, scale, ox, oy) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const g = ctx.createLinearGradient(0, oy, 0, oy + H * scale);
   g.addColorStop(0, '#1f9bf0'); g.addColorStop(0.6, '#5ec4f7'); g.addColorStop(1, '#a8e6ff');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  // Nubes
+  ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
+  // Nubes a lo ancho de todo el canvas
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  for (let i = 0; i < 6; i++) {
-    const x = ((i * 173 + 60 - elapsed * 6) % (W + 220) + W + 220) % (W + 220) - 110;
-    const y = 60 + (i % 3) * 55;
+  for (let i = 0; i < 8; i++) {
+    const x = ((i * 173 + 60 - elapsed * 6) % (cw + 220) + cw + 220) % (cw + 220) - 110;
+    const y = 50 + (i % 3) * 50;
     ctx.beginPath();
     ctx.arc(x, y, 26, 0, 7); ctx.arc(x + 30, y - 10, 34, 0, 7); ctx.arc(x + 64, y, 24, 0, 7);
     ctx.fill();
   }
-  // Hilera de árboles al fondo
-  for (let i = 0; i < 11; i++) {
-    const x = i * 92 + 20;
-    ctx.fillStyle = '#8a5a2b'; ctx.fillRect(x - 4, GROUND_Y - 58, 8, 58);
-    ctx.fillStyle = i % 2 ? '#3da33d' : '#57b84a';
-    ctx.beginPath(); ctx.arc(x, GROUND_Y - 78, 34, 0, 7); ctx.fill();
-    ctx.beginPath(); ctx.arc(x - 22, GROUND_Y - 58, 22, 0, 7); ctx.arc(x + 22, GROUND_Y - 58, 22, 0, 7); ctx.fill();
+  // Suelo y árboles a lo ancho, a la altura del suelo del mundo.
+  const gy = oy + GROUND_Y * scale;
+  if (gy < ch) {
+    const spacing = 92 * scale;
+    const startX = (((ox % spacing) + spacing) % spacing) - spacing;
+    for (let x = startX; x < cw + spacing; x += spacing) {
+      ctx.fillStyle = '#8a5a2b'; ctx.fillRect(x - 4 * scale, gy - 58 * scale, 8 * scale, 58 * scale);
+      ctx.fillStyle = '#3da33d';
+      ctx.beginPath(); ctx.arc(x, gy - 78 * scale, 34 * scale, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x - 22 * scale, gy - 58 * scale, 22 * scale, 0, 7);
+      ctx.arc(x + 22 * scale, gy - 58 * scale, 22 * scale, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = '#5ec92e'; ctx.fillRect(0, gy, cw, Math.max(6, 9 * scale));
+    ctx.fillStyle = '#a76a3c'; ctx.fillRect(0, gy + 9 * scale, cw, Math.max(0, ch - gy - 9 * scale));
   }
 }
 function drawPlatform(x, y, w, h) {
@@ -665,10 +961,11 @@ function draw() {
   if (!ctx || !world) return;
   const cw = canvas.width, ch = canvas.height;
   const scale = Math.min(cw / W, ch / H);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cw, ch);
-  ctx.setTransform(scale, 0, 0, scale, Math.floor((cw - W * scale) / 2), Math.floor((ch - H * scale) / 2));
-  drawSky();
+  const ox = Math.floor((cw - W * scale) / 2), oy = Math.floor((ch - H * scale) / 2);
+  // Fondo completo (sin franjas negras) y luego el mundo centrado.
+  // El fondo ya pinta el cielo del área de juego, así que no se repinta.
+  drawFullBackground(cw, ch, scale, ox, oy);
+  ctx.setTransform(scale, 0, 0, scale, ox, oy);
   for (const p of world.plats) drawPlatform(p[0], p[1], p[2], p[3]);
   for (const m of world.moving) drawPlatform(m.x, m.y, m.w, m.h);
   for (const b of world.boxes) drawBox(b);
@@ -729,9 +1026,12 @@ const Music = (() => {
     start, stop, jingle,
     toggle() {
       musicOn = !musicOn;
-      const b = $('music-btn');
-      b.classList.toggle('off', !musicOn);
-      b.setAttribute('aria-pressed', String(musicOn));
+      const b = $('pause-music-btn');
+      if (b) {
+        b.classList.toggle('off', !musicOn);
+        b.setAttribute('aria-pressed', String(musicOn));
+        b.textContent = musicOn ? '♪ MÚSICA: ON' : '♪ MÚSICA: OFF';
+      }
       if (musicOn) start(); else stop();
       return musicOn;
     },
@@ -742,6 +1042,7 @@ const Music = (() => {
 function bindHold(id, onDown, onUp) {
   const b = $(id);
   const down = e => {
+    if (editing) return; // en modo edición el botón se arrastra, no actúa
     e.preventDefault();
     try { b.setPointerCapture(e.pointerId); } catch (err) {}
     b.classList.add('pressed');
@@ -757,14 +1058,17 @@ bindHold('left-btn', () => { leftHeld = true; }, () => { leftHeld = false; });
 bindHold('right-btn', () => { rightHeld = true; }, () => { rightHeld = false; });
 bindHold('jump-btn', () => { jump(); }, () => {});
 $('float-btn').addEventListener('pointerdown', e => {
+  if (editing) return; // en modo edición el botón se arrastra, no actúa
   e.preventDefault();
   toggleFloat();
   Music.start();
 });
 
 /* ---------- Botones de pantallas ---------- */
-$('play-btn').addEventListener('click', () => { Music.start(); requestGyroPermission(); showStory(); });
-$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); showLevels(); });
+$('play-btn').addEventListener('click', () => {
+  Music.start(); requestGyroPermission(); lockLandscape(); showStory();
+});
+$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); lockLandscape(); showLevels(); });
 $('levels-back-btn').addEventListener('click', showTitle);
 $('complete-levels-btn').addEventListener('click', showLevels);
 $('complete-retry-btn').addEventListener('click', () => startLevel(completedLevel));
@@ -776,16 +1080,20 @@ $('pause-btn').addEventListener('click', () => {
 $('resume-btn').addEventListener('click', resumeGame);
 $('pause-levels-btn').addEventListener('click', showLevels);
 $('pause-title-btn').addEventListener('click', showTitle);
-$('music-btn').addEventListener('click', () => Music.toggle());
+$('pause-music-btn').addEventListener('click', () => Music.toggle());
 
 /* ---------- Ajustes y emergente del giroscopio ---------- */
-$('settings-btn').addEventListener('click', openSettings);
 $('pause-settings-btn').addEventListener('click', openSettings);
 $('settings-close-btn').addEventListener('click', closeSettings);
 $('setting-gyro-btn').addEventListener('click', () => setControlMode('gyro'));
 $('setting-buttons-btn').addEventListener('click', () => setControlMode('buttons'));
 $('gyro-use-btn').addEventListener('click', () => chooseGyroMode('gyro'));
 $('gyro-buttons-btn').addEventListener('click', () => chooseGyroMode('buttons'));
+$('scheme-arrows-btn').addEventListener('click', () => setControlScheme('arrows'));
+$('scheme-drag-btn').addEventListener('click', () => setControlScheme('drag'));
+$('edit-controls-btn').addEventListener('click', enterEditMode);
+$('edit-done-btn').addEventListener('click', exitEditMode);
+$('reset-layout-btn').addEventListener('click', resetBtnLayout);
 
 /* ---------- Teclado (flechas + Z; X es alias) ---------- */
 window.addEventListener('keydown', e => {
@@ -812,18 +1120,26 @@ function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = Math.max(1, Math.round(r.width * dpr));
   canvas.height = Math.max(1, Math.round(r.height * dpr));
+  updateRotateHint();
   draw();
 }
 window.addEventListener('resize', resize);
 window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 
 loadProgress();
-$('best').textContent = String(best);
+loadBtnLayout();
+updateBestLabels();
 applyControlMode();
+applyControlScheme();
+applyBtnLayout();
+buildBtnSizeList();
+setupJoystick();
+for (const d of BTN_DEFS) setupEditDrag(d.id);
 setupLevel(0);
 showTitle();
 resize();
-loadRemoteProgress().then(() => { $('best').textContent = String(best); }).catch(() => {});
+updateRotateHint();
+loadRemoteProgress().then(() => { updateBestLabels(); }).catch(() => {});
 
 /* Hooks para pruebas (no afectan al juego). */
 window.POU_TEST = {
@@ -847,5 +1163,23 @@ window.POU_TEST = {
   get gyroPopupOpen() { return gyroPopupOpen; },
   setControlMode, maybeShowGyroPopup,
   simulateOrientation(gamma, beta) { onDeviceOrientation({ gamma, beta }); },
+  // Orientación, esquema, joystick y botones (para pruebas)
+  lockLandscape, updateRotateHint,
+  get landscapeLocked() { return landscapeLocked; },
+  get landscapeLockTried() { return landscapeLockTried; },
+  get controlScheme() { return controlScheme; },
+  setControlScheme, applyControlScheme,
+  get joyX() { return joyX; },
+  setJoyX(v) { joyX = clamp(v, -1, 1); },
+  get btnLayout() { return btnLayout; },
+  get editing() { return editing; },
+  setBtnScale, moveBtn(id, xPct, yPct) {
+    if (!btnLayout[id]) return;
+    btnLayout[id].xPct = clamp(xPct, 4, 96);
+    btnLayout[id].yPct = clamp(yPct, 12, 96);
+    saveBtnLayout(); applyBtnLayout();
+  },
+  resetBtnLayout, enterEditMode, exitEditMode,
+  updateHintVisibility,
 };
 })();
