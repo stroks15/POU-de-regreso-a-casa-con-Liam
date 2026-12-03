@@ -1,17 +1,35 @@
 # Pou de regreso a casa con Liam
 
-Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**: plataformas lateral fiel al original, con controles táctiles para Android. Todo el arte se dibuja por código (Canvas propio); no se usa ningún asset del SWF original.
+Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**: plataformas lateral fiel al original, con controles táctiles para Android. Todo el arte se dibuja por código (Canvas propio); no se usa ningún asset del SWF original. El logo de la pantalla de título es la imagen `www/logo.webp` (Liam + Pou, «Pou de regreso a casa con Liam»); si la imagen no carga, se muestra el logo de texto «POU BACK HOME».
 
 ## El juego
-- **Pantalla de título** con el logo «POU BACK HOME», Pou grande y botón de play, seguida de la **historia** en inglés del original y un **selector de 24 niveles** (4 filas × 6 columnas; solo el nivel 1 desbloqueado al inicio, el resto con candado).
-- **Mecánica del original:** camina con las flechas, salta con flecha arriba, pulsa **Z** para transformarte en bola y **flotar subiendo de forma continua** (izquierda/derecha te desplazan mientras flotas); pulsa Z de nuevo para volver a la forma normal y caer. La puerta de la casa **nunca está bloqueada**: al tocarla, el nivel se completa.
+- **Pantalla de título** con el logo (imagen), Pou grande y botón de play, seguida de la **historia** en inglés del original, la **selección de modo** (Normal o Kids) y un **selector de 24 niveles** (4 filas × 6 columnas; solo el nivel 1 desbloqueado al inicio, el resto con candado).
+- **Mecánica del original:** camina con las flechas, salta con flecha arriba, pulsa **Z** para transformarte en bola y **flotar subiendo de forma continua** (izquierda/derecha te desplazan mientras flotas); pulsa Z de nuevo para volver a la forma normal y caer. La puerta de la casa se completa al cruzar su parte baja (en modo normal puede estar tapada por una compuerta; ver «Límites del globo»).
 - **Score:** cada nivel empieza en **3000 puntos** y baja ~25 por segundo. Al completar el nivel, el score restante se suma al total. Estrellas por score restante: ≥2000 → 3, ≥1000 → 2, si no 1. La pantalla de fin de nivel conserva el texto del original: «LEVEL COPLETE».
 - **Caer no pierde el nivel:** si Pou cae fuera del mundo, reaparece en el inicio del nivel con −100 puntos.
-- **Niveles 1 y 2** reproducen lo observado en el original (nivel 1: casa en plataforma flotante a la derecha; nivel 2: plataforma larga con pilar central y caja de madera en el extremo izquierdo). Los niveles 3–24 son diseños propios con dificultad creciente (plataformas más altas y separadas, más cajas, plataformas móviles desde el nivel 6); todos se pueden completar, y flotar garantiza llegar a la casa.
+- **Niveles 1 y 2** reproducen lo observado en el original (nivel 1: casa en plataforma flotante a la derecha; nivel 2: plataforma larga con pilar central y caja de madera en el extremo izquierdo). Los niveles 3–24 son diseños propios con dificultad creciente (plataformas más altas y separadas, más cajas, plataformas móviles desde el nivel 6, túneles bajos desde el nivel 3, pinchos desde el nivel 4 y botón pesado + compuerta desde el nivel 6, estos tres últimos solo en modo normal); todos se pueden completar, y flotar garantiza llegar a la casa.
+- **Modo Kids:** el mismo juego y los mismos niveles, pero sin pinchos, túneles ni compuertas, y con control por apuntado (ver abajo). El modo se guarda en `localStorage` (`pou-mode`) y se muestra como insignia «KIDS» en el HUD. En el menú de pausa hay un botón **MODO** para cambiar de modo.
 - **Progreso:** niveles desbloqueados, score total y récord se guardan en `localStorage` (`pou-progress`, `pou-best`). Opcionalmente se sincroniza con Supabase (tabla `user_progress`, solo con sesión iniciada); sin Supabase el juego funciona igual.
 - **Música:** melodía sencilla generada por WebAudio (sin archivos de audio), con interruptor en el menú de pausa.
 - **Siempre horizontal:** al pulsar Jugar y al empezar cada nivel el juego intenta bloquear la orientación a paisaje (plugin de Capacitor ScreenOrientation en la APK; si no, la API web `screen.orientation`). Si el bloqueo falla y el teléfono está en vertical, aparece el aviso «Gira el teléfono para jugar en horizontal».
 - **Pantalla completa:** el juego ocupa todo el viewport; el HUD (pausa, nombre, LEVELS y SCORE, en pequeño) y los controles van superpuestos dentro del juego. El cielo, los árboles y el suelo se dibujan a lo ancho de toda la pantalla, sin franjas negras. Los menús (título, historia, niveles, pausa, fin de nivel) caben siempre en el área visible y la barra de instrucciones nunca los tapa.
+
+## Modos de juego
+
+Antes de jugar (Título → Historia → **Modo** → Niveles) se elige entre dos tarjetas grandes:
+
+### MODO NORMAL
+El juego actual, con flechas/joystick/giroscopio y **todos los límites del globo** (ver abajo).
+
+### MODO KIDS (por apuntado)
+El mismo juego y niveles, pensado para niños: **toca la pantalla y Pou va hacia donde apuntes**. Si apuntas a una parte alta, Pou flota automáticamente y se desplaza hacia allá; si apuntas a una parte baja (el suelo), camina sin flotar; al soltar el dedo, Pou deja de flotar y de moverse. En Kids las flechas y el joystick quedan ocultos (el apuntado los sustituye), pero SALTAR y FLOTAR siguen visibles y el teclado sigue funcionando. **En Kids no aplican los límites del globo**: no hay pinchos, túneles ni compuertas, la hitbox del globo es la normal y el control es directo, sin inercia.
+
+## Límites del modo globo (solo MODO NORMAL)
+
+- **Tamaño y espacios estrechos.** Al inflarse como globo, Pou crece (hitbox de 40×52 a 54×68). No cabe por los túneles bajos (hueco libre de 56 px: pasa andando en forma normal, pero el globo no); si intentas inflarte debajo de una losa, no se infla y avisa «¡No cabe el globo aquí!». El globo puede volar por encima de la losa.
+- **Vulnerabilidad a obstáculos.** Los pinchos revientan el globo: aparece «¡POU SE REVENTÓ!» y hay que reintentar el nivel (score a 3000). En forma normal, tocar un pincho solo hace reaparecer a Pou en el inicio con −100 puntos, sin perder el nivel.
+- **Falta de peso e inercia.** Flotando, Pou **no empuja cajas ni presiona el botón pesado** del suelo. Desde el nivel 6, una compuerta tapa la puerta de la casa: solo se abre si Pou en forma normal (o una caja) presiona el botón del suelo. La compuerta **queda abierta** una vez activada en ese intento del nivel.
+- **Control de movimiento.** En el aire el desplazamiento es más lento (150 px/s en vez de 200) y con inercia: la velocidad se acerca al objetivo poco a poco, lo que dificulta frenar en seco cerca de peligros.
 
 ## Controles
 | Acción | Táctil (Android) | Teclado |
@@ -19,6 +37,7 @@ Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**
 | Caminar | ◀ ▶ o joystick por arrastre (esquina inferior izquierda) | ← → |
 | Saltar | SALTAR | ↑ (o Espacio) |
 | Flotar (interruptor) | FLOTAR (tecla Z) | Z (X también funciona, como decía la página en español; la original es Z) |
+| Apuntar (solo Kids) | Tocar el canvas: arriba = flotar hacia ahí, abajo = caminar | — |
 | Pausa | ❚❚ (arriba a la izquierda) | Esc / P |
 
 Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo** (por ejemplo, caminar + flotar a la vez).
@@ -31,7 +50,10 @@ Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo
 Cada botón (Izquierda, Derecha, Saltar, Flotar y Joystick) se puede **arrastrar con el dedo** a su sitio y **cambiar de tamaño por separado** (− / +, de 0.7× a 1.6×, en pasos de 0.1). La posición (en % del área de juego) y el tamaño se guardan por botón en `localStorage` (`pou-btn-layout`) y se aplican al cargar. «Restablecer controles» borra ese guardado y vuelve a la posición y tamaño por defecto. En modo edición los botones no actúan como controles hasta tocar LISTO.
 
 ### Menú de pausa
-El botón ❚❚ del HUD abre la pausa, que contiene: **CONTINUAR** (reanuda el juego y cierra el menú), **MÚSICA** (interruptor on/off), **AJUSTES**, **NIVELES** y **TÍTULO**. El récord se muestra en la pausa y en el selector de niveles.
+El botón ❚❚ del HUD abre la pausa, que contiene: **CONTINUAR** (reanuda el juego y cierra el menú), **MÚSICA** (interruptor on/off), **AJUSTES**, **MODO** (vuelve a la selección de modo), **NIVELES** y **TÍTULO**. El récord se muestra en la pausa y en el selector de niveles.
+
+### Mejora visual (estilo 2D)
+Todo el juego se dibuja por código en 2D cartoon, sin assets externos: el canvas usa hasta DPR 3 para más nitidez; el fondo tiene sol con rayos, nubes detalladas, colinas, flores y mariposas animadas; las plataformas tienen hierba con briznas; la casa tiene chimenea con humo animado y flores junto a la puerta; Pou conserva el diseño de la foto de referencia (cuerpo beige en forma de pera, ojos enormes, boca abierta, brazos y pies).
 
 ## Giroscopio (opcional)
 En los teléfonos que lo tienen, **flotar también se puede controlar inclinando el teléfono**: a los lados para moverte, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo se sigue usando el botón FLOTAR (o la tecla Z).

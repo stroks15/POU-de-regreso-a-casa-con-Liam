@@ -23,7 +23,16 @@
    tocarla, el nivel se completa. Caer no pierde el nivel: Pou
    reaparece en el spawn con una pequeña penalización de score.
    Score: 3000 por nivel, baja ~25/s. Estrellas por score restante:
-   >=2000: 3, >=1000: 2, si no 1. */
+   >=2000: 3, >=1000: 2, si no 1.
+   Modos (antes de jugar): 'normal' (el juego actual, con todos los
+   límites del globo) y 'kids' (mismo juego, control por apuntado en
+   el canvas y sin límites del globo).
+   Límites del globo (solo modo normal): al flotar Pou crece
+   (hitbox 54x68) y no cabe por túneles bajos; los pinchos revientan
+   el globo (nivel fallido); flotando no empuja cajas ni presiona el
+   botón pesado que abre la compuerta de la puerta; y en el aire el
+   movimiento tiene inercia y es más lento (150 px/s).
+   Logo: www/logo.webp (imagen de Liam + Pou) en título y modo. */
 (() => {
 'use strict';
 
@@ -46,13 +55,16 @@ const W = 960, H = 720;          // canvas interno 4:3
 const GROUND_Y = 640;            // parte superior del suelo
 const LEVEL_COUNT = 24;
 const WALK_SPEED = 200;          // px/s caminando
-const FLOAT_SPEED = 180;         // px/s lateral mientras flota
+const FLOAT_SPEED = 180;         // px/s lateral mientras flota (kids / apuntado)
+const FLOAT_SPEED_AIR = 150;     // px/s lateral en el aire, modo normal (con inercia)
 const JUMP_VY = -560;
 const GRAVITY = 1400;
 const FLOAT_RISE = -75;          // subida continua al flotar
 const SCORE_START = 3000;
 const SCORE_DECAY = 25;          // puntos por segundo
 const FALL_PENALTY = 100;
+const NORMAL_W = 40, NORMAL_H = 52;   // hitbox de Pou normal
+const BALLOON_W = 54, BALLOON_H = 68; // hitbox de Pou globo (modo normal)
 
 /* ---------- Estado ---------- */
 const canvas = $('game');
@@ -62,7 +74,7 @@ const sb = (window.supabase && window.supabase.createClient && cfg.url && cfg.an
   ? window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } })
   : null;
 
-let state = 'title';             // title | story | levelSelect | playing | levelComplete | paused
+let state = 'title';             // title | story | modeSelect | levelSelect | playing | levelComplete | paused | failed
 let level = 0;                   // índice 0..23
 let score = SCORE_START;
 let totalScore = 0;
@@ -76,6 +88,26 @@ let world = null, player = null, particles = [];
 let musicOn = true;
 let completedLevel = 0;          // índice del nivel recién completado
 let levelStars = 0;
+
+/* ---------- Modo de juego: 'normal' | 'kids' ---------- */
+let gameMode = 'normal';
+try {
+  const m = localStorage.getItem('pou-mode');
+  if (m === 'kids' || m === 'normal') gameMode = m;
+} catch (e) {}
+// Apuntado del modo Kids: punto del mundo al que Pou se dirige (null = sin tocar).
+let kidsTarget = null;
+let kidsPointerId = null;
+function setGameMode(mode) {
+  gameMode = (mode === 'kids') ? 'kids' : 'normal';
+  try { localStorage.setItem('pou-mode', gameMode); } catch (e) {}
+  applyGameMode();
+}
+function applyGameMode() {
+  document.getElementById('game-shell').classList.toggle('kids-mode', gameMode === 'kids');
+  const badge = $('mode-badge');
+  if (badge) badge.classList.toggle('hidden', gameMode !== 'kids');
+}
 
 /* ---------- Orientación horizontal ---------- */
 let landscapeLocked = false;     // true si el bloqueo a paisaje tuvo éxito
@@ -354,6 +386,47 @@ let tiltX = 0, tiltY = 0;        // inclinación -1..1 (horizontal / adelante-at
 let neutralGamma = null, neutralBeta = null; // postura de referencia al empezar el nivel
 let gyroCalibrated = false;
 
+/* ---------- Apuntado del modo Kids (tocar el canvas) ---------- */
+function canvasTransform() {
+  const cw = canvas.width, ch = canvas.height;
+  const scale = Math.min(cw / W, ch / H);
+  return { scale, ox: Math.floor((cw - W * scale) / 2), oy: Math.floor((ch - H * scale) / 2) };
+}
+// Convierte un punto de la pantalla (cliente) a coordenadas del mundo.
+function worldFromClient(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  const t = canvasTransform();
+  const bx = (clientX - r.left) * (canvas.width / Math.max(1, r.width));
+  const by = (clientY - r.top) * (canvas.height / Math.max(1, r.height));
+  return { x: (bx - t.ox) / t.scale, y: (by - t.oy) / t.scale };
+}
+function setupKidsPointing() {
+  const down = e => {
+    if (gameMode !== 'kids' || state !== 'playing' || !running || editing) return;
+    e.preventDefault();
+    kidsPointerId = e.pointerId;
+    kidsTarget = worldFromClient(e.clientX, e.clientY);
+    try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    Music.start();
+  };
+  const move = e => {
+    if (kidsPointerId !== e.pointerId || !kidsTarget) return;
+    kidsTarget = worldFromClient(e.clientX, e.clientY);
+  };
+  const up = e => {
+    if (kidsPointerId !== e.pointerId) return;
+    kidsPointerId = null;
+    kidsTarget = null;
+    // Al soltar: deja de flotar y de moverse.
+    if (floatMode) { floatMode = false; applyPlayerSize(); updateFloatButton(); }
+    if (player) player.vx = 0;
+  };
+  canvas.addEventListener('pointerdown', down);
+  canvas.addEventListener('pointermove', move);
+  ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave'].forEach(ev => canvas.addEventListener(ev, up));
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+}
+
 /* ---------- Progreso (localStorage, claves preservadas) ---------- */
 function loadProgress() {
   try {
@@ -494,9 +567,15 @@ function closeSettings() {
 
 /* ---------- Niveles ---------- */
 /* Cada nivel: spawn, plataformas [x,y,w,h], cajas {x,y,w,h},
-   plataformas móviles {x,y,w,h,baseY,amp,speed}, casa {x, platY}.
+   plataformas móviles {x,y,w,h,baseY,amp,speed}, casa {x, platY},
+   techos bajos [x,y,w,h] (túnel: hueco libre 56px, cabe Pou normal
+   de 52px pero no el globo de 68px), pinchos {x,y,w,h},
+   botón pesado {x,y,w,h} y compuerta {x,y,w,h,open} en la puerta.
+   Los techos, pinchos, botón y compuerta SOLO existen en modo normal;
+   en modo Kids el mundo es limpio (sin peligros ni bloqueos).
    La puerta se deriva de la casa: rect de 44x66 sobre la plataforma. */
-function buildLevel(n) {
+function buildLevel(n, mode) {
+  const kids = mode === 'kids';
   const ground = [0, GROUND_Y, W, H - GROUND_Y];
   if (n === 1) {
     return {
@@ -504,6 +583,10 @@ function buildLevel(n) {
       plats: [ground, [560, 470, 300, 44]],
       boxes: [],
       moving: [],
+      ceilings: [],
+      spikes: [],
+      button: null,
+      gate: null,
       house: { x: 710, platY: 470 },
       hint: 'Arrow key to move and jump · Press Z to transform, floating on sky · Back home to complete!',
     };
@@ -514,6 +597,10 @@ function buildLevel(n) {
       plats: [ground, [120, 420, 720, 44], [460, 464, 40, 176]], // plataforma larga + pilar central
       boxes: [{ x: 150, y: 376, w: 44, h: 44 }],
       moving: [],
+      ceilings: [],
+      spikes: [],
+      button: null,
+      gate: null,
       house: { x: 770, platY: 420 },
       hint: '',
     };
@@ -540,7 +627,7 @@ function buildLevel(n) {
     // Caja sobre algunas plataformas o en el suelo, como obstáculo/plataforma baja.
     if (n >= 4 && rnd() < 0.55) boxes.push({ x: px + 10 + Math.floor(rnd() * 40), y: py - 40, w: 40, h: 40 });
   }
-  if (n >= 4 && rnd() < 0.7) boxes.push({ x: 200 + Math.floor(rnd() * 250), y: GROUND_Y - 44, w: 44, h: 44 });
+  if (n >= 4 && rnd() < 0.7) boxes.push({ x: 330 + Math.floor(rnd() * 80), y: GROUND_Y - 44, w: 44, h: 44 });
   // Plataformas móviles (suben y bajan) a partir del nivel 6.
   if (n >= 6) {
     const count = 1 + Math.min(2, Math.floor((n - 6) / 5));
@@ -552,9 +639,29 @@ function buildLevel(n) {
       });
     }
   }
+  // Túnel bajo (solo normal, desde el nivel 3): losa a y=540 sobre el
+  // suelo (hueco libre 640-584=56px). Pou normal (52px) pasa andando;
+  // el globo (68px) no cabe y debe volar por encima de la losa.
+  const ceilings = (!kids && n >= 3) ? [[150, 540, 150, 44]] : [];
+  // Pinchos en el suelo (solo normal, desde el nivel 4): se pueden
+  // saltar por encima o pasar en forma normal (que solo reaparece).
+  const spikes = (!kids && n >= 4)
+    ? [{ x: 520 + Math.floor(rnd() * 60), y: GROUND_Y - 16, w: 44, h: 16 }]
+    : [];
+  // Botón pesado + compuerta en la puerta (solo normal, desde el 6):
+  // el botón está en el suelo del camino; la compuerta tapa la puerta
+  // hasta que Pou NORMAL (o una caja) presiona el botón. El globo no
+  // pesa: no lo activa. La compuerta queda abierta una vez activada.
+  const door = { x: houseX - 22, y: houseY - 66, w: 44, h: 66 };
+  const button = (!kids && n >= 6)
+    ? { x: 470 + Math.floor(rnd() * 60), y: GROUND_Y - 8, w: 56, h: 8, pressed: false }
+    : null;
+  const gate = (!kids && n >= 6)
+    ? { x: door.x - 6, y: door.y, w: 56, h: 66, open: false }
+    : null;
   return {
     spawn: { x: 70, y: 580 },
-    plats, boxes, moving,
+    plats, boxes, moving, ceilings, spikes, button, gate,
     house: { x: houseX, platY: houseY },
     hint: '',
   };
@@ -562,29 +669,51 @@ function buildLevel(n) {
 function doorRect(lv) {
   return { x: lv.house.x - 22, y: lv.house.platY - 66, w: 44, h: 66 };
 }
+// Zona que completa el nivel: la parte baja de la puerta. Así, parado
+// ENCIMA de una compuerta cerrada no se completa (hay que cruzarla).
+function doorTriggerRect(lv) {
+  const d = doorRect(lv);
+  return { x: d.x, y: d.y + 30, w: d.w, h: 36 };
+}
+// Rects sólidos extra: techos bajos y compuerta cerrada (son suelo
+// para aterrizar y paredes por los lados/por debajo).
+function solidRects() {
+  if (!world) return [];
+  const list = (world.ceilings || []).map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] }));
+  if (world.gate && !world.gate.open) {
+    list.push({ x: world.gate.x, y: world.gate.y, w: world.gate.w, h: world.gate.h });
+  }
+  return list;
+}
 function allPlats(lv) {
-  return lv.plats.concat(lv.moving.map(m => [m.x, m.y, m.w, m.h]));
+  const extra = (lv.ceilings || []).concat(
+    (lv.gate && !lv.gate.open) ? [[lv.gate.x, lv.gate.y, lv.gate.w, lv.gate.h]] : []);
+  return lv.plats.concat(lv.moving.map(m => [m.x, m.y, m.w, m.h])).concat(extra);
 }
 
 /* ---------- Setup / flujo ---------- */
 function setupLevel(idx) {
   level = idx;
-  world = buildLevel(idx + 1);
+  world = buildLevel(idx + 1, gameMode);
   world.boxes = world.boxes.map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
   world.moving = world.moving.map(m => ({ ...m }));
   player = {
-    x: world.spawn.x, y: world.spawn.y, w: 40, h: 52,
+    x: world.spawn.x, y: world.spawn.y, w: NORMAL_W, h: NORMAL_H,
     vx: 0, vy: 0, ground: false, face: 1, groundPlat: null,
   };
   score = SCORE_START;
   floatMode = false;
   leftHeld = rightHeld = false;
+  kidsTarget = null;
+  kidsPointerId = null;
   particles = [];
   updateFloatButton();
   $('level-label').textContent = String(idx + 1);
   $('score').textContent = String(score);
   const hint = $('hint-bar');
-  if (world.hint) { hint.textContent = world.hint; }
+  if (gameMode === 'kids' && idx === 0) {
+    hint.textContent = '¡Toca la pantalla! Apunta arriba para flotar y abajo para caminar hasta la casa';
+  } else if (world.hint) { hint.textContent = world.hint; }
   else hint.textContent = '';
   updateHintVisibility();
   $('pause-status').textContent = 'Nivel ' + (idx + 1) + ' · llega a la casa';
@@ -600,9 +729,9 @@ function updateHintVisibility() {
 }
 
 function showOnly(id) {
-  ['title-screen', 'story-screen', 'levels-screen', 'complete-screen', 'pause-screen']
+  ['title-screen', 'story-screen', 'mode-screen', 'levels-screen', 'complete-screen', 'fail-screen', 'pause-screen']
     .forEach(s => $(s).classList.toggle('hidden', s !== id));
-  if (!id) ['title-screen', 'story-screen', 'levels-screen', 'complete-screen', 'pause-screen']
+  if (!id) ['title-screen', 'story-screen', 'mode-screen', 'levels-screen', 'complete-screen', 'fail-screen', 'pause-screen']
     .forEach(s => $(s).classList.add('hidden'));
   // Los ajustes y el emergente del giroscopio son independientes: se cierran al cambiar de pantalla.
   $('gyro-popup').classList.add('hidden');
@@ -613,6 +742,7 @@ function showOnly(id) {
 }
 function showTitle() { state = 'title'; running = false; showOnly('title-screen'); draw(); }
 function showStory() { state = 'story'; showOnly('story-screen'); }
+function showMode() { state = 'modeSelect'; running = false; showOnly('mode-screen'); }
 function showLevels() {
   state = 'levelSelect'; running = false;
   $('total-score').textContent = String(totalScore);
@@ -687,14 +817,51 @@ function jump() {
   if (state !== 'playing' || !running || floatMode) return;
   if (player.ground) { player.vy = JUMP_VY; player.ground = false; player.groundPlat = null; }
 }
+/* ---------- Tamaño de Pou según la forma (límite del globo) ---------- */
+// Al inflarse como globo (solo modo normal) Pou crece de 40x52 a
+// 54x68, con la parte de abajo fija (no se hunde en el suelo).
+function applyPlayerSize() {
+  if (!player) return;
+  const bottom = player.y + player.h;
+  const cx = player.x + player.w / 2;
+  const w = (floatMode && gameMode === 'normal') ? BALLOON_W : NORMAL_W;
+  const h = (floatMode && gameMode === 'normal') ? BALLOON_H : NORMAL_H;
+  player.w = w; player.h = h;
+  player.x = clamp(cx - w / 2, 0, W - w);
+  player.y = bottom - h;
+}
+// ¿Cabe el globo donde está Pou? (sin sólidos encima al inflarse).
+function canBalloon() {
+  if (gameMode !== 'normal') return true; // en Kids no hay límite de tamaño
+  const bottom = player.y + player.h;
+  const r = {
+    x: player.x + player.w / 2 - BALLOON_W / 2,
+    y: bottom - BALLOON_H, w: BALLOON_W, h: BALLOON_H,
+  };
+  return !solidRects().some(s => intersects(r, s));
+}
 function setFloat(on) {
   if (state !== 'playing' || !running) return;
+  if (on && !canBalloon()) {
+    showToast('¡No cabe el globo aquí! Vuelve a tu forma normal');
+    return;
+  }
   floatMode = !!on;
+  applyPlayerSize();
   if (floatMode) { player.vy = FLOAT_RISE; }
   else if (player.vy < 0) { player.vy = 0; }
   updateFloatButton();
 }
 function toggleFloat() { setFloat(!floatMode); }
+/* Globo reventado por un pincho: nivel fallido (solo modo normal). */
+function burstBalloon() {
+  running = false;
+  state = 'failed';
+  floatMode = false;
+  applyPlayerSize();
+  updateFloatButton();
+  showOnly('fail-screen');
+}
 function updateFloatButton() {
   const b = $('float-btn');
   b.classList.toggle('on', floatMode);
@@ -741,19 +908,44 @@ function update(dt) {
   if (dirX === 0 && controlMode === 'gyro' && gyroAvailable) {
     dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
   }
-  if (floatMode) {
-    player.vx = dirX * FLOAT_SPEED;
+  // --- Modo Kids por apuntado: el dedo manda sobre todo lo demás. ---
+  const kidsPointing = gameMode === 'kids' && !!kidsTarget;
+  if (kidsPointing) {
+    const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
+    const dx = kidsTarget.x - pcx, dy = kidsTarget.y - pcy;
+    if (kidsTarget.y < player.y - 40) {
+      // Punto alto: flotar automáticamente hacia el punto.
+      if (!floatMode) { floatMode = true; applyPlayerSize(); updateFloatButton(); }
+      dirX = clamp(dx / 60, -1, 1);
+      player.vx = dirX * FLOAT_SPEED;              // directo, sin inercia
+      player.vy = clamp(dy / 60, -1, 1) * 200;     // hacia el punto
+      if (Math.abs(dy) < 12) player.vy = FLOAT_RISE;
+      if (frame % 4 === 0) emitParticle();
+    } else {
+      // Punto bajo: caminar por el suelo hacia el punto, sin flotar.
+      if (floatMode) { floatMode = false; applyPlayerSize(); updateFloatButton(); }
+      dirX = Math.abs(dx) > 8 ? clamp(dx / 60, -1, 1) : 0;
+      player.vx = dirX * WALK_SPEED;
+      player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+    }
+    if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
+  } else if (floatMode) {
+    // En el aire (modo normal) el movimiento tiene inercia y es más
+    // lento: vx se acerca al objetivo poco a poco (lerp dt*3.5).
+    const targetVx = dirX * FLOAT_SPEED_AIR;
+    player.vx += (targetVx - player.vx) * Math.min(1, dt * 3.5);
     // Flotando con giroscopio: inclinar hacia adelante sube más rápido,
     // hacia atrás baja. Sin giroscopio, subida continua como en el original.
     player.vy = (controlMode === 'gyro' && gyroAvailable)
       ? clamp(FLOAT_RISE + tiltY * 180, -260, 220)
       : FLOAT_RISE;                       // subida continua
     if (frame % 4 === 0) emitParticle();
+    if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   } else {
     player.vx = dirX * WALK_SPEED;
     player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+    if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   }
-  if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
 
   // Integración horizontal + bloqueo lateral simple en cajas.
   const prevX = player.x;
@@ -761,6 +953,11 @@ function update(dt) {
   player.x = clamp(player.x, 0, W - player.w);
   for (const b of world.boxes) {
     if (!intersects(player, b)) continue;
+    if (floatMode && gameMode === 'normal') {
+      // Sin peso: el globo NO empuja la caja; la caja es sólida por el lado.
+      if (player.y + player.h - b.y > 14) player.x = prevX;
+      continue;
+    }
     // Empuja la caja horizontalmente (como obstáculo/plataforma baja).
     if (player.vx !== 0) {
       const push = player.vx * dt;
@@ -819,11 +1016,52 @@ function update(dt) {
   for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
   particles = particles.filter(q => q.life > 0);
 
+  // Sólidos extra (techos bajos y compuerta cerrada): si Pou los toca
+  // por el lado o por debajo, se le empuja hacia fuera por el eje menor.
+  for (const s of solidRects()) {
+    if (!intersects(player, s)) continue;
+    const pl = player.x + player.w - s.x, pr = s.x + s.w - player.x;
+    const pu = player.y + player.h - s.y, pd = s.y + s.h - player.y;
+    const m = Math.min(pl, pr, pu, pd);
+    if (m === pl) player.x = s.x - player.w;
+    else if (m === pr) player.x = s.x + s.w;
+    else if (m === pu) { player.y = s.y - player.h; player.vy = 0; player.ground = true; }
+    else { player.y = s.y + s.h; if (player.vy < 0) player.vy = 0; }
+  }
+
+  // Botón pesado (solo modo normal): lo presiona Pou NORMAL o una
+  // caja encima. El globo no pesa y no lo activa. Al presionarse, la
+  // compuerta queda abierta para siempre en ese intento del nivel.
+  if (world.button && world.gate && !world.gate.open) {
+    const b = world.button;
+    const zone = { x: b.x - 4, y: b.y - 14, w: b.w + 8, h: 16 };
+    const byBox = world.boxes.some(bx => intersects(bx, { x: b.x, y: b.y - 10, w: b.w, h: 12 }));
+    const byPou = !floatMode && intersects(player, zone);
+    if (byPou || byBox) {
+      world.button.pressed = true;
+      world.gate.open = true;
+      showToast('¡Compuerta abierta!');
+    }
+  }
+
+  // Pinchos (solo modo normal): el globo se revienta; Pou normal
+  // solo reaparece en el spawn, sin perder el nivel.
+  if (gameMode === 'normal') {
+    for (const s of (world.spikes || [])) {
+      if (!intersects(player, s)) continue;
+      if (floatMode) { burstBalloon(); return; }
+      respawn(); return;
+    }
+  }
+
   // Caída fuera del mundo: reaparece en el spawn, sin perder el nivel.
   if (player.y > H + 120) { respawn(); return; }
 
-  // Puerta: al solaparla, nivel completado (nunca está bloqueada).
-  if (intersects(player, doorRect(world))) { completeLevel(); return; }
+  // Puerta: al cruzar su parte baja, nivel completado. En modo normal,
+  // si hay compuerta, debe estar abierta; en Kids nunca hay compuerta.
+  if (intersects(player, doorTriggerRect(world)) && (!world.gate || world.gate.open)) {
+    completeLevel(); return;
+  }
 }
 function loop(t) {
   if (!running) return;
@@ -843,17 +1081,55 @@ function drawFullBackground(cw, ch, scale, ox, oy) {
   const g = ctx.createLinearGradient(0, oy, 0, oy + H * scale);
   g.addColorStop(0, '#1f9bf0'); g.addColorStop(0.6, '#5ec4f7'); g.addColorStop(1, '#a8e6ff');
   ctx.fillStyle = g; ctx.fillRect(0, 0, cw, ch);
-  // Nubes a lo ancho de todo el canvas
+  const gy = oy + GROUND_Y * scale;
+  // Sol con rayos (arriba a la derecha)
+  const sx = cw - 90, sy = 70;
+  ctx.strokeStyle = 'rgba(255,214,64,0.85)'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + elapsed * 0.05;
+    ctx.beginPath();
+    ctx.moveTo(sx + Math.cos(a) * 42, sy + Math.sin(a) * 42);
+    ctx.lineTo(sx + Math.cos(a) * 56, sy + Math.sin(a) * 56);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#ffd93b';
+  ctx.beginPath(); ctx.arc(sx, sy, 34, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffe27a';
+  ctx.beginPath(); ctx.arc(sx - 8, sy - 8, 22, 0, 7); ctx.fill();
+  // Nubes con más detalle (nube grande + nubecitas)
   ctx.fillStyle = 'rgba(255,255,255,0.9)';
   for (let i = 0; i < 8; i++) {
     const x = ((i * 173 + 60 - elapsed * 6) % (cw + 220) + cw + 220) % (cw + 220) - 110;
     const y = 50 + (i % 3) * 50;
     ctx.beginPath();
     ctx.arc(x, y, 26, 0, 7); ctx.arc(x + 30, y - 10, 34, 0, 7); ctx.arc(x + 64, y, 24, 0, 7);
+    ctx.arc(x + 14, y + 8, 18, 0, 7); ctx.arc(x + 48, y + 8, 16, 0, 7);
     ctx.fill();
   }
+  // Mariposas animadas (2, vuelan despacio por el cielo)
+  const butterflyCols = ['#ff9f1c', '#ff6b9d'];
+  for (let i = 0; i < 2; i++) {
+    const bx = ((elapsed * 24 + i * 420) % (cw + 120) + cw + 120) % (cw + 120) - 60;
+    const by = 110 + i * 70 + Math.sin(elapsed * 2 + i * 2) * 12;
+    const flap = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * 10 + i));
+    ctx.fillStyle = butterflyCols[i];
+    ctx.beginPath(); ctx.ellipse(bx - 6 * flap, by, 7 * flap, 5, -0.4, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(bx + 6 * flap, by, 7 * flap, 5, 0.4, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#5a3a00'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(bx, by - 5); ctx.lineTo(bx, by + 5); ctx.stroke();
+  }
+  // Colinas verdes al fondo
+  ctx.fillStyle = '#7cc96a';
+  for (let i = 0; i < 4; i++) {
+    const hx = (((i * 340 - elapsed * 4) % (cw + 420)) + cw + 420) % (cw + 420) - 210;
+    ctx.beginPath(); ctx.arc(hx, gy, 170 * scale + 60, Math.PI, 0); ctx.fill();
+  }
+  ctx.fillStyle = '#93d67f';
+  for (let i = 0; i < 3; i++) {
+    const hx = (((i * 430 + 150 - elapsed * 3) % (cw + 460)) + cw + 460) % (cw + 460) - 230;
+    ctx.beginPath(); ctx.arc(hx, gy, 130 * scale + 50, Math.PI, 0); ctx.fill();
+  }
   // Suelo y árboles a lo ancho, a la altura del suelo del mundo.
-  const gy = oy + GROUND_Y * scale;
   if (gy < ch) {
     const spacing = 92 * scale;
     const startX = (((ox % spacing) + spacing) % spacing) - spacing;
@@ -863,19 +1139,56 @@ function drawFullBackground(cw, ch, scale, ox, oy) {
       ctx.beginPath(); ctx.arc(x, gy - 78 * scale, 34 * scale, 0, 7); ctx.fill();
       ctx.beginPath(); ctx.arc(x - 22 * scale, gy - 58 * scale, 22 * scale, 0, 7);
       ctx.arc(x + 22 * scale, gy - 58 * scale, 22 * scale, 0, 7); ctx.fill();
+      // Manzanas en algunos árboles
+      if (Math.round(x / spacing) % 3 === 0) {
+        ctx.fillStyle = '#e63946';
+        ctx.beginPath(); ctx.arc(x - 14 * scale, gy - 66 * scale, 5 * scale, 0, 7); ctx.fill();
+        ctx.beginPath(); ctx.arc(x + 12 * scale, gy - 58 * scale, 5 * scale, 0, 7); ctx.fill();
+      }
     }
     ctx.fillStyle = '#5ec92e'; ctx.fillRect(0, gy, cw, Math.max(6, 9 * scale));
     ctx.fillStyle = '#a76a3c'; ctx.fillRect(0, gy + 9 * scale, cw, Math.max(0, ch - gy - 9 * scale));
+    // Flores en el suelo
+    const flowerCols = ['#ff6b9d', '#ff9f1c', '#ffffff', '#c084fc', '#ff8fa3'];
+    const frnd = mulberry32(99);
+    for (let i = 0; i < 12; i++) {
+      const fx = ((i * 167 + 40 + frnd() * 40) % (cw + 80) + cw + 80) % (cw + 80) - 40;
+      const fy = gy + 24 * scale + (i % 3) * 9;
+      if (fy > ch - 4) continue;
+      ctx.strokeStyle = '#2f7d32'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(fx, fy - 10); ctx.stroke();
+      ctx.fillStyle = flowerCols[i % flowerCols.length];
+      for (let p = 0; p < 5; p++) {
+        const a = (p / 5) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(fx + Math.cos(a) * 4, fy - 12 + Math.sin(a) * 4, 3.2, 0, 7); ctx.fill();
+      }
+      ctx.fillStyle = '#ffd93b';
+      ctx.beginPath(); ctx.arc(fx, fy - 12, 3, 0, 7); ctx.fill();
+    }
+    // Briznas de hierba
+    ctx.strokeStyle = '#3da33d'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let x = 20; x < cw; x += 54) {
+      ctx.beginPath(); ctx.moveTo(x, gy + 14 * scale); ctx.lineTo(x + 3, gy + 5 * scale); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x + 8, gy + 14 * scale); ctx.lineTo(x + 5, gy + 6 * scale); ctx.stroke();
+    }
   }
 }
 function drawPlatform(x, y, w, h) {
   ctx.fillStyle = '#6b3f1d'; ctx.fillRect(x, y + 6, w, h);          // tierra
   ctx.fillStyle = '#a76a3c'; ctx.fillRect(x, y + 3, w, h - 3);
   ctx.fillStyle = '#5ec92e'; ctx.fillRect(x, y, w, 9);              // hierba
+  // Briznas de hierba en el borde superior
+  ctx.fillStyle = '#3da33d';
+  for (let xx = x + 6; xx < x + w - 6; xx += 14) {
+    ctx.beginPath(); ctx.moveTo(xx, y + 1); ctx.lineTo(xx + 3, y - 6); ctx.lineTo(xx + 6, y + 1); ctx.closePath(); ctx.fill();
+  }
   ctx.fillStyle = '#3da33d';
   for (let xx = x + 4; xx < x + w - 4; xx += 16) ctx.fillRect(xx, y + 9, 6, 4);
   ctx.fillStyle = '#7b4929';
   for (let xx = x + 8; xx < x + w; xx += 26) ctx.fillRect(xx, y + 16, 12, 5);
+  // Motas oscuras en la tierra
+  ctx.fillStyle = '#5e3a17';
+  for (let xx = x + 12; xx < x + w - 8; xx += 34) ctx.fillRect(xx, y + 24, 5, 4);
 }
 function drawBox(b) {
   ctx.fillStyle = '#c89a5a'; ctx.fillRect(b.x, b.y, b.w, b.h);
@@ -888,16 +1201,54 @@ function drawBox(b) {
 }
 function drawHouse(hx, platY) {
   // Casa beige con tejado marrón, sobre su plataforma.
+  // Chimenea con humo animado
+  ctx.fillStyle = '#8a5a2b';
+  ctx.fillRect(hx + 28, platY - 132, 16, 32);
+  ctx.fillStyle = '#6b3f1d';
+  ctx.fillRect(hx + 25, platY - 136, 22, 6);
+  for (let i = 0; i < 3; i++) {
+    const rise = (elapsed * 14 + i * 24) % 72;
+    ctx.globalAlpha = Math.max(0, 0.45 - i * 0.13 - rise * 0.003);
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(hx + 36 + Math.sin(elapsed + i * 2) * 4, platY - 142 - rise, 6 + i * 2, 0, 7);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
   ctx.fillStyle = '#f1d29a'; ctx.fillRect(hx - 52, platY - 62, 104, 62);
   ctx.strokeStyle = '#c8a06a'; ctx.lineWidth = 2; ctx.strokeRect(hx - 52, platY - 62, 104, 62);
   ctx.fillStyle = '#8a5a2b';
   ctx.beginPath(); ctx.moveTo(hx - 64, platY - 60); ctx.lineTo(hx, platY - 108); ctx.lineTo(hx + 64, platY - 60); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = '#5e3a17'; ctx.lineWidth = 3; ctx.stroke();
-  // Ventanas
+  // Tejas del tejado
+  ctx.strokeStyle = '#6b3f1d'; ctx.lineWidth = 2;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath(); ctx.moveTo(hx + i * 20 - 8, platY - 78 - Math.abs(i) * -8); ctx.lineTo(hx + i * 20 + 8, platY - 78 - Math.abs(i) * -8); ctx.stroke();
+  }
+  // Ventanas con cruz
   ctx.fillStyle = '#fff0c4';
   ctx.fillRect(hx - 42, platY - 48, 18, 18); ctx.fillRect(hx + 24, platY - 48, 18, 18);
   ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
   ctx.strokeRect(hx - 42, platY - 48, 18, 18); ctx.strokeRect(hx + 24, platY - 48, 18, 18);
+  ctx.beginPath();
+  ctx.moveTo(hx - 33, platY - 48); ctx.lineTo(hx - 33, platY - 30);
+  ctx.moveTo(hx - 42, platY - 39); ctx.lineTo(hx - 24, platY - 39);
+  ctx.moveTo(hx + 33, platY - 48); ctx.lineTo(hx + 33, platY - 30);
+  ctx.moveTo(hx + 24, platY - 39); ctx.lineTo(hx + 42, platY - 39);
+  ctx.stroke();
+  // Flores junto a la puerta
+  const flowerAt = (fx, col) => {
+    ctx.strokeStyle = '#2f7d32'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(fx, platY); ctx.lineTo(fx, platY - 10); ctx.stroke();
+    ctx.fillStyle = col;
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2;
+      ctx.beginPath(); ctx.arc(fx + Math.cos(a) * 4, platY - 12 + Math.sin(a) * 4, 3, 0, 7); ctx.fill();
+    }
+    ctx.fillStyle = '#ffd93b';
+    ctx.beginPath(); ctx.arc(fx, platY - 12, 2.6, 0, 7); ctx.fill();
+  };
+  flowerAt(hx - 46, '#ff6b9d'); flowerAt(hx + 46, '#ff9f1c');
   // Puerta en arco (marrón)
   const d = doorRect(world);
   ctx.fillStyle = '#6b4423';
@@ -908,6 +1259,37 @@ function drawHouse(hx, platY) {
   ctx.lineTo(d.x + d.w, d.y + d.h);
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#ffd77c'; ctx.beginPath(); ctx.arc(d.x + d.w - 8, d.y + 42, 3, 0, 7); ctx.fill();
+}
+function drawSpikes() {
+  for (const s of (world.spikes || [])) {
+    ctx.fillStyle = '#aab8c4'; ctx.strokeStyle = '#5d6b76'; ctx.lineWidth = 2;
+    const n = Math.max(2, Math.round(s.w / 14));
+    for (let i = 0; i < n; i++) {
+      const x0 = s.x + (i * s.w) / n, x1 = s.x + ((i + 1) * s.w) / n;
+      ctx.beginPath();
+      ctx.moveTo(x0, s.y + s.h); ctx.lineTo((x0 + x1) / 2, s.y); ctx.lineTo(x1, s.y + s.h);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+}
+function drawButton() {
+  const b = world.button;
+  if (!b) return;
+  const y = b.pressed ? b.y + 3 : b.y;
+  ctx.fillStyle = b.pressed ? '#c99327' : '#ffd93b';
+  ctx.strokeStyle = '#8a6d1f'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(b.x, y, b.w, b.pressed ? 5 : 8, 4); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#8a6d1f';
+  ctx.beginPath(); ctx.arc(b.x + b.w / 2, y + (b.pressed ? 2.5 : 4), 2, 0, 7); ctx.fill();
+}
+function drawGate() {
+  const gt = world.gate;
+  if (!gt || gt.open) return;
+  ctx.fillStyle = '#b83e36'; ctx.fillRect(gt.x, gt.y, gt.w, gt.h);
+  ctx.fillStyle = '#ffd77c';
+  for (let y = gt.y + 6; y < gt.y + gt.h; y += 16) ctx.fillRect(gt.x + 4, y, gt.w - 8, 6);
+  ctx.strokeStyle = '#7a1500'; ctx.lineWidth = 2;
+  ctx.strokeRect(gt.x + 1, gt.y + 1, gt.w - 2, gt.h - 2);
 }
 function drawPou() {
   // Diseño de la foto de referencia (sin fondo): cuerpo beige en forma
@@ -987,8 +1369,12 @@ function draw() {
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
   for (const p of world.plats) drawPlatform(p[0], p[1], p[2], p[3]);
   for (const m of world.moving) drawPlatform(m.x, m.y, m.w, m.h);
+  for (const c of (world.ceilings || [])) drawPlatform(c[0], c[1], c[2], c[3]);
   for (const b of world.boxes) drawBox(b);
+  drawSpikes();
+  drawButton();
   drawHouse(world.house.x, world.house.platY);
+  drawGate();
   drawPou();
   for (const q of particles) {
     if (q.life <= 0) continue;
@@ -1087,8 +1473,13 @@ $('float-btn').addEventListener('pointerdown', e => {
 $('play-btn').addEventListener('click', () => {
   Music.start(); requestGyroPermission(); lockLandscape(); showStory();
 });
-$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); lockLandscape(); showLevels(); });
-$('levels-back-btn').addEventListener('click', showTitle);
+$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); lockLandscape(); showMode(); });
+$('mode-normal-btn').addEventListener('click', () => { setGameMode('normal'); showLevels(); });
+$('mode-kids-btn').addEventListener('click', () => { setGameMode('kids'); showLevels(); });
+$('mode-back-btn').addEventListener('click', showStory);
+$('levels-back-btn').addEventListener('click', showMode);
+$('fail-retry-btn').addEventListener('click', () => startLevel(level));
+$('fail-levels-btn').addEventListener('click', showLevels);
 $('complete-levels-btn').addEventListener('click', showLevels);
 $('complete-retry-btn').addEventListener('click', () => startLevel(completedLevel));
 $('complete-next-btn').addEventListener('click', () => startLevel(Math.min(LEVEL_COUNT - 1, completedLevel + 1)));
@@ -1097,6 +1488,7 @@ $('pause-btn').addEventListener('click', () => {
   else if (state === 'paused') resumeGame();
 });
 $('resume-btn').addEventListener('click', resumeGame);
+$('pause-mode-btn').addEventListener('click', showMode);
 $('pause-levels-btn').addEventListener('click', showLevels);
 $('pause-title-btn').addEventListener('click', showTitle);
 $('pause-music-btn').addEventListener('click', () => Music.toggle());
@@ -1136,7 +1528,7 @@ window.addEventListener('keyup', e => {
 /* ---------- Arranque ---------- */
 function resize() {
   const r = canvas.getBoundingClientRect();
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
   canvas.width = Math.max(1, Math.round(r.width * dpr));
   canvas.height = Math.max(1, Math.round(r.height * dpr));
   updateRotateHint();
@@ -1150,9 +1542,11 @@ loadBtnLayout();
 updateBestLabels();
 applyControlMode();
 applyControlScheme();
+applyGameMode();
 applyBtnLayout();
 buildBtnSizeList();
 setupJoystick();
+setupKidsPointing();
 for (const d of BTN_DEFS) setupEditDrag(d.id);
 setupLevel(0);
 showTitle();
@@ -1162,7 +1556,7 @@ loadRemoteProgress().then(() => { updateBestLabels(); }).catch(() => {});
 
 /* Hooks para pruebas (no afectan al juego). */
 window.POU_TEST = {
-  buildLevel, doorRect, starsFor, SCORE_START,
+  buildLevel, doorRect, doorTriggerRect, starsFor, SCORE_START,
   get state() { return state; },
   get level() { return level; },
   get score() { return score; },
@@ -1200,5 +1594,19 @@ window.POU_TEST = {
   },
   resetBtnLayout, enterEditMode, exitEditMode,
   updateHintVisibility,
+  // Modos Normal/Kids y apuntado (para pruebas)
+  get gameMode() { return gameMode; },
+  setGameMode, showMode, showLevels,
+  get kidsTarget() { return kidsTarget; },
+  worldFromClient,
+  pointAt(x, y) { kidsTarget = { x, y }; },
+  releasePoint() {
+    kidsTarget = null; kidsPointerId = null;
+    if (floatMode) { floatMode = false; applyPlayerSize(); updateFloatButton(); }
+    if (player) player.vx = 0;
+  },
+  get gateOpen() { return world.gate ? world.gate.open : true; },
+  get failed() { return state === 'failed'; },
+  burstBalloon, applyPlayerSize, canBalloon,
 };
 })();
