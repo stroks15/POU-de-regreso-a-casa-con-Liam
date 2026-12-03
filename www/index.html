@@ -19,6 +19,7 @@
       <span>LEVELS / <b id="level-label">1</b></span>
       <span>SCORE <b id="score">3000</b></span>
       <button id="music-btn" class="hudbtn" aria-label="Música" aria-pressed="true">♪</button>
+      <button id="settings-btn" class="hudbtn" aria-label="Ajustes">⚙</button>
     </div>
   </header>
 
@@ -67,8 +68,34 @@
     <div id="pause-screen" class="overlay hidden">
       <h2>PAUSA</h2>
       <button id="resume-btn" class="btn-yellow">▶ SEGUIR</button>
+      <button id="pause-settings-btn" class="btn-green">⚙ AJUSTES</button>
       <button id="pause-levels-btn" class="btn-green">▦ NIVELES</button>
       <button id="pause-title-btn" class="btn-green">⌂ TÍTULO</button>
+    </div>
+
+    <!-- Emergente: flotar con giroscopio (solo si el teléfono lo tiene) -->
+    <div id="gyro-popup" class="overlay hidden">
+      <div class="story-panel">
+        <h2>¡FLOTAR CON GIROSCOPIO!</h2>
+        <p>Tu teléfono tiene giroscopio. Inclínalo a los lados para mover a Pou mientras flotas, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo usa el botón FLOTAR (o la tecla Z).</p>
+        <p class="small-note">Puedes cambiar entre giroscopio y botones cuando quieras en Ajustes ⚙.</p>
+        <button id="gyro-use-btn" class="btn-yellow">📱 USAR GIROSCOPIO</button>
+        <button id="gyro-buttons-btn" class="btn-green">👆 USAR BOTONES</button>
+      </div>
+    </div>
+
+    <!-- Ajustes -->
+    <div id="settings-screen" class="overlay hidden">
+      <div class="story-panel">
+        <h2>AJUSTES</h2>
+        <p>Control para moverte y flotar:</p>
+        <div class="settings-options">
+          <button id="setting-gyro-btn" class="btn-yellow">📱 GIROSCOPIO</button>
+          <button id="setting-buttons-btn" class="btn-green">👆 BOTONES</button>
+        </div>
+        <p id="gyro-status" class="small-note">Detectando giroscopio…</p>
+        <button id="settings-close-btn" class="btn-green">✓ LISTO</button>
+      </div>
     </div>
 
     <div id="hint-bar" class="hint-bar hidden"></div>

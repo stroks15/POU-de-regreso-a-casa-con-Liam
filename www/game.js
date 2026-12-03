@@ -5,6 +5,10 @@
    Controles: flechas del teclado + Z para flotar (X es alias, porque la
    página en español decía X; en el juego original la tecla es Z),
    y botones táctiles grandes en Android (multi-toque).
+   Giroscopio (si el teléfono lo tiene): inclinar el teléfono mueve
+   a Pou y, mientras flota, controla la subida/bajada; se puede
+   cambiar entre giroscopio y botones en Ajustes, y al detectar
+   giroscopio al empezar a jugar aparece un mensaje que lo explica.
    Mecánica fiel: caminar, saltar, flotar subiendo de forma continua
    (FLOTAR es un interruptor), la puerta nunca está bloqueada: al
    tocarla, el nivel se completa. Caer no pierde el nivel: Pou
@@ -64,6 +68,24 @@ let musicOn = true;
 let completedLevel = 0;          // índice del nivel recién completado
 let levelStars = 0;
 
+/* ---------- Giroscopio / modo de control ---------- */
+// 'buttons' = botones táctiles ◀ ▶ (siempre disponible).
+// 'gyro' = inclinar el teléfono (solo si se detecta giroscopio).
+let controlMode = 'buttons';
+let hasStoredChoice = false;
+try {
+  const storedMode = localStorage.getItem('pou-control-mode');
+  if (storedMode === 'gyro' || storedMode === 'buttons') { controlMode = storedMode; hasStoredChoice = true; }
+} catch (e) {}
+let gyroAvailable = false;       // true cuando llega un evento deviceorientation válido
+let gyroPromptShown = false;     // emergente mostrada una vez por sesión
+let gyroPopupOpen = false;
+let settingsOpen = false;
+let settingsReturnState = 'title';
+let tiltX = 0, tiltY = 0;        // inclinación -1..1 (horizontal / adelante-atrás)
+let neutralGamma = null, neutralBeta = null; // postura de referencia al empezar el nivel
+let gyroCalibrated = false;
+
 /* ---------- Progreso (localStorage, claves preservadas) ---------- */
 function loadProgress() {
   try {
@@ -117,6 +139,90 @@ async function loadRemoteProgress() {
     timePlayed = Math.max(timePlayed, data.total_time_played || 0);
     saveProgress();
   } catch (e) { console.warn('Supabase: no se pudo leer progreso', e); }
+}
+
+/* ---------- Giroscopio ---------- */
+function applyControlMode() {
+  document.getElementById('game-shell').classList.toggle('gyro-mode', controlMode === 'gyro' && gyroAvailable);
+  const gyroBtn = $('setting-gyro-btn'), btnBtn = $('setting-buttons-btn');
+  gyroBtn.classList.toggle('selected', controlMode === 'gyro');
+  btnBtn.classList.toggle('selected', controlMode === 'buttons');
+  gyroBtn.disabled = !gyroAvailable;
+  updateGyroStatus();
+  if (state === 'playing') {
+    $('status').textContent = (controlMode === 'gyro' && gyroAvailable)
+      ? 'Giroscopio activo: inclina el teléfono para moverte y flotar'
+      : 'Nivel ' + (level + 1) + ' · llega a la casa';
+  }
+}
+function updateGyroStatus() {
+  const el = $('gyro-status');
+  if (!el) return;
+  el.textContent = gyroAvailable
+    ? 'Giroscopio detectado ✓. Inclina el teléfono para moverte y flotar.'
+    : 'Giroscopio no detectado en este teléfono: se usan los botones.';
+}
+function setControlMode(mode) {
+  controlMode = (mode === 'gyro') ? 'gyro' : 'buttons';
+  hasStoredChoice = true;
+  try { localStorage.setItem('pou-control-mode', controlMode); } catch (e) {}
+  applyControlMode();
+}
+// iOS pide permiso para el giroscopio dentro de un gesto del usuario.
+async function requestGyroPermission() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' &&
+        typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission();
+    }
+  } catch (e) { /* sin permiso: se queda en botones */ }
+}
+function onDeviceOrientation(e) {
+  if (e.gamma == null || e.beta == null) return;
+  if (!gyroCalibrated) { neutralGamma = e.gamma; neutralBeta = e.beta; gyroCalibrated = true; }
+  tiltX = clamp((e.gamma - neutralGamma) / 25, -1, 1);
+  tiltY = clamp((e.beta - neutralBeta) / 25, -1, 1);
+  if (!gyroAvailable) {
+    gyroAvailable = true;
+    applyControlMode();
+    maybeShowGyroPopup();
+  }
+}
+window.addEventListener('deviceorientation', onDeviceOrientation);
+function maybeShowGyroPopup() {
+  // Solo al empezar a jugar, solo si hay giroscopio y el usuario aún no eligió.
+  if (!gyroAvailable || hasStoredChoice || gyroPromptShown) return;
+  if (state !== 'playing' || gyroPopupOpen || settingsOpen) return;
+  gyroPromptShown = true;
+  gyroPopupOpen = true;
+  running = false;
+  $('gyro-popup').classList.remove('hidden');
+}
+function chooseGyroMode(mode) {
+  setControlMode(mode);
+  $('gyro-popup').classList.add('hidden');
+  gyroPopupOpen = false;
+  if (state === 'playing') {
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
+}
+function openSettings() {
+  settingsReturnState = state;
+  if (state === 'playing') running = false;
+  settingsOpen = true;
+  updateGyroStatus();
+  $('settings-screen').classList.remove('hidden');
+}
+function closeSettings() {
+  $('settings-screen').classList.add('hidden');
+  settingsOpen = false;
+  if (settingsReturnState === 'playing' && state === 'playing') {
+    running = true;
+    last = performance.now();
+    requestAnimationFrame(loop);
+  }
 }
 
 /* ---------- Niveles ---------- */
@@ -221,6 +327,11 @@ function showOnly(id) {
     .forEach(s => $(s).classList.toggle('hidden', s !== id));
   if (!id) ['title-screen', 'story-screen', 'levels-screen', 'complete-screen', 'pause-screen']
     .forEach(s => $(s).classList.add('hidden'));
+  // Los ajustes y el emergente del giroscopio son independientes: se cierran al cambiar de pantalla.
+  $('gyro-popup').classList.add('hidden');
+  $('settings-screen').classList.add('hidden');
+  gyroPopupOpen = false;
+  settingsOpen = false;
 }
 function showTitle() { state = 'title'; running = false; showOnly('title-screen'); draw(); }
 function showStory() { state = 'story'; showOnly('story-screen'); }
@@ -245,9 +356,12 @@ function startLevel(idx) {
   setupLevel(idx);
   state = 'playing';
   showOnly(null);
+  gyroCalibrated = false; // la postura neutra se toma del primer evento de giroscopio del nivel
+  applyControlMode();
   running = true;
   last = performance.now();
   requestAnimationFrame(loop);
+  maybeShowGyroPopup(); // si el giroscopio ya se detectó antes de empezar
 }
 function pauseGame() {
   if (state !== 'playing') return;
@@ -336,16 +450,25 @@ function update(dt) {
     if (player.groundPlat === m) player.y += m.y - prevY;
   }
 
-  const dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+  // Dirección horizontal: botones/teclado, o inclinación si el modo es giroscopio.
+  // Los botones y el teclado tienen prioridad cuando se están usando.
+  let dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
+  if (dirX === 0 && controlMode === 'gyro' && gyroAvailable) {
+    dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
+  }
   if (floatMode) {
     player.vx = dirX * FLOAT_SPEED;
-    player.vy = FLOAT_RISE;                       // subida continua
+    // Flotando con giroscopio: inclinar hacia adelante sube más rápido,
+    // hacia atrás baja. Sin giroscopio, subida continua como en el original.
+    player.vy = (controlMode === 'gyro' && gyroAvailable)
+      ? clamp(FLOAT_RISE + tiltY * 180, -260, 220)
+      : FLOAT_RISE;                       // subida continua
     if (frame % 4 === 0) emitParticle();
   } else {
     player.vx = dirX * WALK_SPEED;
     player.vy = Math.min(player.vy + GRAVITY * dt, 760);
   }
-  if (dirX !== 0) player.face = dirX;
+  if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
 
   // Integración horizontal + bloqueo lateral simple en cajas.
   const prevX = player.x;
@@ -640,8 +763,8 @@ $('float-btn').addEventListener('pointerdown', e => {
 });
 
 /* ---------- Botones de pantallas ---------- */
-$('play-btn').addEventListener('click', () => { Music.start(); showStory(); });
-$('story-play-btn').addEventListener('click', () => showLevels());
+$('play-btn').addEventListener('click', () => { Music.start(); requestGyroPermission(); showStory(); });
+$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); showLevels(); });
 $('levels-back-btn').addEventListener('click', showTitle);
 $('complete-levels-btn').addEventListener('click', showLevels);
 $('complete-retry-btn').addEventListener('click', () => startLevel(completedLevel));
@@ -654,6 +777,15 @@ $('resume-btn').addEventListener('click', resumeGame);
 $('pause-levels-btn').addEventListener('click', showLevels);
 $('pause-title-btn').addEventListener('click', showTitle);
 $('music-btn').addEventListener('click', () => Music.toggle());
+
+/* ---------- Ajustes y emergente del giroscopio ---------- */
+$('settings-btn').addEventListener('click', openSettings);
+$('pause-settings-btn').addEventListener('click', openSettings);
+$('settings-close-btn').addEventListener('click', closeSettings);
+$('setting-gyro-btn').addEventListener('click', () => setControlMode('gyro'));
+$('setting-buttons-btn').addEventListener('click', () => setControlMode('buttons'));
+$('gyro-use-btn').addEventListener('click', () => chooseGyroMode('gyro'));
+$('gyro-buttons-btn').addEventListener('click', () => chooseGyroMode('buttons'));
 
 /* ---------- Teclado (flechas + Z; X es alias) ---------- */
 window.addEventListener('keydown', e => {
@@ -687,6 +819,7 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 
 loadProgress();
 $('best').textContent = String(best);
+applyControlMode();
 setupLevel(0);
 showTitle();
 resize();
@@ -706,5 +839,13 @@ window.POU_TEST = {
   startLevel, setupLevel, update, jump, toggleFloat, completeLevel,
   setHeld(l, r) { leftHeld = l; rightHeld = r; },
   setRunning(v) { running = v; state = v ? 'playing' : state; },
+  // Giroscopio (para pruebas)
+  get controlMode() { return controlMode; },
+  get gyroAvailable() { return gyroAvailable; },
+  get tiltX() { return tiltX; },
+  get tiltY() { return tiltY; },
+  get gyroPopupOpen() { return gyroPopupOpen; },
+  setControlMode, maybeShowGyroPopup,
+  simulateOrientation(gamma, beta) { onDeviceOrientation({ gamma, beta }); },
 };
 })();

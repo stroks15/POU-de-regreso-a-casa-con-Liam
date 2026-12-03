@@ -19,7 +19,13 @@ Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**
 | Flotar (interruptor) | FLOTAR (tecla Z) | Z (X también funciona, como decía la página en español; la original es Z) |
 | Pausa | ❚❚ | Esc / P |
 
-Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo** (por ejemplo, caminar + flotar a la vez). No hay sensor de inclinación: el juego se controla solo con pantalla táctil o teclado. Se recomienda jugar en horizontal (paisaje).
+Los botones táctiles son grandes (≥60 px) y admiten **multi-toque simultáneo** (por ejemplo, caminar + flotar a la vez). Se recomienda jugar en horizontal (paisaje).
+
+## Giroscopio (opcional)
+En los teléfonos que lo tienen, **flotar también se puede controlar inclinando el teléfono**: a los lados para moverte, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo se sigue usando el botón FLOTAR (o la tecla Z).
+- Al empezar a jugar, si se detecta giroscopio aparece un **mensaje emergente** que explica cómo flotar con él y que se puede cambiar en Ajustes.
+- En **Ajustes ⚙** (botón en la cabecera o en la pausa) se puede cambiar en cualquier momento entre **Giroscopio** y **Botones**. Si el teléfono no tiene giroscopio, o no se detecta, el juego usa los botones y la opción de giroscopio aparece desactivada.
+- En modo giroscopio los botones ◀ ▶ se ocultan (los sustituye la inclinación) y quedan SALTAR y FLOTAR. El teclado sigue funcionando igual en ambos modos.
 
 ## Desarrollo
 - HTML5 Canvas y JavaScript Vanilla, sin framework de juego. Canvas interno 960×720 (4:3).
