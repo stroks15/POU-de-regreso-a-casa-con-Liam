@@ -910,50 +910,69 @@ function drawHouse(hx, platY) {
   ctx.fillStyle = '#ffd77c'; ctx.beginPath(); ctx.arc(d.x + d.w - 8, d.y + 42, 3, 0, 7); ctx.fill();
 }
 function drawPou() {
+  // Diseño de la foto de referencia (sin fondo): cuerpo beige en forma
+  // de pera/triángulo redondeado, ojos enormes mirando arriba a la
+  // derecha, boca grande abierta y brazos/pies pequeños.
   const cx = player.x + player.w / 2, cy = player.y + player.h / 2;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(player.face, 1);
   if (floatMode) {
-    // Bola redonda beige/marrón, ojos apretados "> <", boca pequeña.
+    // Misma cara, cuerpo redondo de globo, ojos apretados "> <".
     const g = ctx.createRadialGradient(-8, -10, 3, 0, 0, 30);
-    g.addColorStop(0, '#e8bd91'); g.addColorStop(0.7, '#b77a4b'); g.addColorStop(1, '#88552f');
+    g.addColorStop(0, '#f2c79b'); g.addColorStop(0.7, '#e8b183'); g.addColorStop(1, '#d99b66');
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(0, 0, 27 + Math.sin(frame * 0.12) * 1.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = '#714323'; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.strokeStyle = '#b97f4e'; ctx.lineWidth = 2; ctx.stroke();
     ctx.strokeStyle = '#3a2412'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
     ctx.beginPath(); // ojos "> <"
     ctx.moveTo(-14, -10); ctx.lineTo(-8, -6); ctx.lineTo(-14, -2);
     ctx.moveTo(14, -10); ctx.lineTo(8, -6); ctx.lineTo(14, -2);
     ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(0, 8, 4, 5, 0, 0, 7); ctx.stroke(); // boca pequeña
+    // Boca pequeña abierta, mismo color que en la referencia.
+    ctx.fillStyle = '#7e2f1c';
+    ctx.beginPath(); ctx.ellipse(0, 8, 4.5, 6, 0, 0, 7); ctx.fill();
   } else {
-    // Masa triangular/redondeada marrón, 2 ojos grandes, sonrisa.
     const squash = player.ground ? Math.sin(frame * 0.16) * 0.03 : 0;
     ctx.scale(1 + squash, 1 - squash);
-    const g = ctx.createLinearGradient(-22, -24, 22, 26);
-    g.addColorStop(0, '#c08a54'); g.addColorStop(0.5, '#a66b3d'); g.addColorStop(1, '#7d4929');
-    ctx.fillStyle = g; ctx.strokeStyle = '#5c351f'; ctx.lineWidth = 2.7;
+    // Pies (detrás del cuerpo).
+    ctx.fillStyle = '#dfa878';
+    ctx.strokeStyle = '#b97f4e'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.ellipse(-13, 27, 8, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(13, 27, 8, 6, 0, 0, 7); ctx.fill(); ctx.stroke();
+    // Brazos cortos a los lados.
+    ctx.fillStyle = '#e6ac7c';
+    ctx.beginPath(); ctx.ellipse(-26, 8, 6, 12, 0.35, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(26, 8, 6, 12, -0.35, 0, 7); ctx.fill(); ctx.stroke();
+    // Cuerpo: pera redondeada, estrecho arriba y ancho abajo.
+    const g = ctx.createLinearGradient(0, -32, 0, 32);
+    g.addColorStop(0, '#f2c79b'); g.addColorStop(0.55, '#eab887'); g.addColorStop(1, '#dd9f66');
+    ctx.fillStyle = g; ctx.strokeStyle = '#c98d55'; ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(-22, 20); ctx.quadraticCurveTo(-27, 8, -21, -10);
-    ctx.quadraticCurveTo(-17, -26, -7, -28); ctx.quadraticCurveTo(0, -33, 7, -28);
-    ctx.quadraticCurveTo(20, -24, 23, -7); ctx.quadraticCurveTo(28, 10, 21, 21);
-    ctx.quadraticCurveTo(12, 29, -1, 28); ctx.quadraticCurveTo(-15, 28, -22, 20);
+    ctx.moveTo(0, -32);
+    ctx.bezierCurveTo(14, -32, 24, -18, 27, -2);
+    ctx.bezierCurveTo(29, 14, 24, 28, 12, 31);
+    ctx.quadraticCurveTo(0, 33, -12, 31);
+    ctx.bezierCurveTo(-24, 28, -29, 14, -27, -2);
+    ctx.bezierCurveTo(-24, -18, -14, -32, 0, -32);
     ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.globalAlpha = 0.16; ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.ellipse(-10, -10, 5, 11, -0.2, 0, Math.PI * 2); ctx.fill();
+    // Brillo suave arriba a la izquierda.
+    ctx.globalAlpha = 0.20; ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(-12, -14, 6, 12, -0.25, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
-    ctx.fillStyle = '#fffdf6';
-    ctx.beginPath();
-    ctx.ellipse(-8, -10, 7, 9, 0, 0, Math.PI * 2);
-    ctx.ellipse(8, -10, 7, 9, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#211710';
-    ctx.beginPath(); ctx.arc(-7, -9, 3.2, 0, 7); ctx.arc(8, -9, 3.2, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.arc(-8, -10, 1.3, 0, 7); ctx.arc(7, -10, 1.3, 0, 7); ctx.fill();
-    ctx.strokeStyle = '#60351f'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(-4, 5); ctx.quadraticCurveTo(1, 10, 6, 4); ctx.stroke();
+    // Ojos enormes: blanco con contorno negro, pupilas mirando arriba a la derecha.
+    const eye = (ex) => {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#191919'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(ex, -20, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#111';
+      ctx.beginPath(); ctx.arc(ex + 3, -22, 6.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(ex + 1, -25, 2.2, 0, Math.PI * 2); ctx.fill();
+    };
+    eye(-11); eye(11);
+    // Boca grande abierta (óvalo marrón rojizo), como en la referencia.
+    ctx.fillStyle = '#7e2f1c'; ctx.strokeStyle = '#5e1f10'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 3, 11, 8.5, -0.08, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
   ctx.restore();
 }
