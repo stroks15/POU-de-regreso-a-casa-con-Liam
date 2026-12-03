@@ -20,6 +20,7 @@
       <button id="pause-btn" class="hudbtn" aria-label="Pausa">❚❚</button>
       <div class="mission-title">POU · REGRESO A CASA <small>con Liam</small></div>
       <div class="hudtop">
+        <span id="mode-badge" class="mode-badge hidden">KIDS</span>
         <span>LEVELS / <b id="level-label">1</b></span>
         <span>SCORE <b id="score">3000</b></span>
       </div>
@@ -31,7 +32,9 @@
 
     <!-- Pantalla de título (como el original) -->
     <div id="title-screen" class="overlay">
-      <div class="logo">POU <span>BACK HOME</span></div>
+      <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
+        onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
+      <div id="logo-fallback" class="logo hidden">POU <span>BACK HOME</span></div>
       <div class="version">v1.0</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
@@ -44,6 +47,23 @@
         <p>Go adventure with Mr Pou in a strange forest! Help him overcome all difficulties, safe back home. Good luck!</p>
         <button id="story-play-btn" class="btn-yellow">▶ JUGAR</button>
       </div>
+    </div>
+
+    <!-- Selección de modo: Normal o Kids -->
+    <div id="mode-screen" class="overlay hidden">
+      <img class="mode-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam" onerror="this.remove()">
+      <h2 class="levels-title">¿CÓMO QUIERES JUGAR?</h2>
+      <div class="mode-cards">
+        <button id="mode-normal-btn" class="mode-card">
+          <span class="mode-card-title">🎮 MODO NORMAL</span>
+          <span class="mode-card-desc">El juego de siempre: flechas, joystick o giroscopio. ¡Cuidado! Como globo, Pou es más grande, no puede pasar por túneles bajos, los pinchos lo revientan y no puede empujar cajas ni pulsar botones.</span>
+        </button>
+        <button id="mode-kids-btn" class="mode-card kids">
+          <span class="mode-card-title">🧒 MODO KIDS</span>
+          <span class="mode-card-desc">¡Toca la pantalla y Pou va hacia donde apuntes! Apunta arriba para que flote y abajo para que camine. Sin pinchos ni peligros: solo diversión.</span>
+        </button>
+      </div>
+      <button id="mode-back-btn" class="btn-green">← VOLVER</button>
     </div>
 
     <!-- Selector de niveles: 24 niveles, 4 filas x 6 columnas -->
@@ -68,6 +88,16 @@
       </div>
     </div>
 
+    <!-- Nivel fallido (globo reventado por un pincho) -->
+    <div id="fail-screen" class="overlay hidden">
+      <h2 class="fail-title">¡POU SE REVENTÓ!</h2>
+      <p class="tagline">El globo tocó un pincho. ¡Inténtalo otra vez con cuidado!</p>
+      <div class="complete-buttons">
+        <button id="fail-retry-btn" class="btn-yellow">↻ REINTENTAR</button>
+        <button id="fail-levels-btn" class="btn-green" aria-label="Niveles">▦</button>
+      </div>
+    </div>
+
     <!-- Pausa: continuar, música, ajustes, niveles, título -->
     <div id="pause-screen" class="overlay hidden">
       <h2>PAUSA</h2>
@@ -75,6 +105,7 @@
       <button id="resume-btn" class="btn-yellow">▶ CONTINUAR</button>
       <button id="pause-music-btn" class="btn-green" aria-pressed="true">♪ MÚSICA: ON</button>
       <button id="pause-settings-btn" class="btn-green">⚙ AJUSTES</button>
+      <button id="pause-mode-btn" class="btn-green">🧒 MODO</button>
       <button id="pause-levels-btn" class="btn-green">▦ NIVELES</button>
       <button id="pause-title-btn" class="btn-green">⌂ TÍTULO</button>
     </div>
