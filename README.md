@@ -3,12 +3,13 @@
 Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**: plataformas lateral fiel al original, con controles táctiles para Android. Todo el arte se dibuja por código (Canvas propio); no se usa ningún asset del SWF original. El logo de la pantalla de título es la imagen `www/logo.webp` (Liam + Pou, «Pou de regreso a casa con Liam»); si la imagen no carga, se muestra el logo de texto «POU BACK HOME».
 
 ## El juego
-- **Pantalla de título** con el logo (imagen), Pou grande y botón de play, seguida de la **historia** en inglés del original, la **selección de modo** (Normal o Kids) y un **selector de 24 niveles** (4 filas × 6 columnas; solo el nivel 1 desbloqueado al inicio, el resto con candado).
+- **Pantalla de título** con el logo (imagen), Pou grande, botón de play y la línea **«MODO: NORMAL/KIDS/ADULTO»** con el modo actual, seguida de la **selección de modo** (Normal, Kids o Adulto, en una sola fila compacta que cabe en horizontal sin desplazar), la **historia** en inglés del original y un **selector de 24 niveles** (4 filas × 6 columnas; solo el nivel 1 desbloqueado al inicio, el resto con candado).
 - **Mecánica del original:** camina con las flechas, salta con flecha arriba, pulsa **Z** para transformarte en bola y **flotar subiendo de forma continua** (izquierda/derecha te desplazan mientras flotas); pulsa Z de nuevo para volver a la forma normal y caer. La puerta de la casa se completa al cruzar su parte baja (en modo normal puede estar tapada por una compuerta; ver «Límites del globo»).
-- **Score:** cada nivel empieza en **3000 puntos** y baja ~25 por segundo. Al completar el nivel, el score restante se suma al total. Estrellas por score restante: ≥2000 → 3, ≥1000 → 2, si no 1. La pantalla de fin de nivel conserva el texto del original: «LEVEL COPLETE».
+- **Score:** cada nivel empieza en **3000 puntos** y baja ~25 por segundo (40/s en modo Adulto). Al completar el nivel, el score restante se suma al total. Estrellas por score restante: ≥2000 → 3, ≥1000 → 2, si no 1. La pantalla de fin de nivel conserva el texto del original: «LEVEL COPLETE».
 - **Caer no pierde el nivel:** si Pou cae fuera del mundo, reaparece en el inicio del nivel con −100 puntos.
-- **Niveles 1 y 2** reproducen lo observado en el original (nivel 1: casa en plataforma flotante a la derecha; nivel 2: plataforma larga con pilar central y caja de madera en el extremo izquierdo). Los niveles 3–24 son diseños propios con dificultad creciente (plataformas más altas y separadas, más cajas, plataformas móviles desde el nivel 6, túneles bajos desde el nivel 3, pinchos desde el nivel 4 y botón pesado + compuerta desde el nivel 6, estos tres últimos solo en modo normal); todos se pueden completar, y flotar garantiza llegar a la casa.
-- **Modo Kids:** el mismo juego y los mismos niveles, pero sin pinchos, túneles ni compuertas, y con control por apuntado (ver abajo). El modo se guarda en `localStorage` (`pou-mode`) y se muestra como insignia «KIDS» en el HUD. En el menú de pausa hay un botón **MODO** para cambiar de modo.
+- **Niveles 1 y 2** reproducen lo observado en el original (nivel 1: casa en plataforma flotante a la derecha; nivel 2: plataforma larga con pilar central y caja de madera en el extremo izquierdo). Los niveles 3–24 son diseños propios con dificultad creciente (plataformas más altas y separadas, más cajas, plataformas móviles desde el nivel 6, túneles bajos desde el nivel 3 en Normal y desde el 2 en Adulto, pinchos desde el nivel 4 en Normal y desde el 3 en Adulto —con un pincho extra— y botón pesado + compuerta desde el nivel 6, todo esto solo en los modos Normal y Adulto); todos se pueden completar.
+- **Modo Kids:** el mismo juego y los mismos niveles, pero sin pinchos, túneles ni compuertas, y con control por apuntado (ver abajo). El modo se guarda en `localStorage` (`pou-mode`) y se muestra como insignia «KIDS» en el HUD y en la línea de modo del título. En el menú de pausa hay un botón **MODO** para cambiar de modo.
+- **Modo Adulto:** el más difícil. Flotar gasta una **barra de aire** de ~4 s (se recarga en el suelo; al agotarse Pou se desinfla y cae, con aviso «¡Sin aire!»), hay **ráfagas de viento** horizontales que cambian cada 3–6 s y empujan a Pou solo cuando flota (flechas en el HUD indican dirección y fuerza), más pinchos y túneles desde antes, globo aún mayor (60×76) y aire más lento (130 px/s), pero la subida flotando es más rápida para que el aire sí alcance a llegar a la casa. Los límites del globo de Normal aplican también aquí. Se muestra como insignia «ADULTO» en el HUD y la barra de aire + viento solo aparece en este modo.
 - **Progreso:** niveles desbloqueados, score total y récord se guardan en `localStorage` (`pou-progress`, `pou-best`). Opcionalmente se sincroniza con Supabase (tabla `user_progress`, solo con sesión iniciada); sin Supabase el juego funciona igual.
 - **Música:** melodía sencilla generada por WebAudio (sin archivos de audio), con interruptor en el menú de pausa.
 - **Siempre horizontal:** al pulsar Jugar y al empezar cada nivel el juego intenta bloquear la orientación a paisaje (plugin de Capacitor ScreenOrientation en la APK; si no, la API web `screen.orientation`). Si el bloqueo falla y el teléfono está en vertical, aparece el aviso «Gira el teléfono para jugar en horizontal».
@@ -16,7 +17,7 @@ Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**
 
 ## Modos de juego
 
-Antes de jugar (Título → Historia → **Modo** → Niveles) se elige entre dos tarjetas grandes:
+Antes de jugar (Título → **Modo** → Historia → Niveles) se elige entre tres tarjetas en una sola fila, compactas para que se vean las tres sin desplazar en un teléfono en horizontal. La pantalla de título muestra el modo actual («MODO: NORMAL/KIDS/ADULTO»):
 
 ### MODO NORMAL
 El juego actual, con flechas/joystick/giroscopio y **todos los límites del globo** (ver abajo).
@@ -24,12 +25,18 @@ El juego actual, con flechas/joystick/giroscopio y **todos los límites del glob
 ### MODO KIDS (por apuntado)
 El mismo juego y niveles, pensado para niños: **toca la pantalla y Pou va hacia donde apuntes**. Si apuntas a una parte alta, Pou flota automáticamente y se desplaza hacia allá; si apuntas a una parte baja (el suelo), camina sin flotar; al soltar el dedo, Pou deja de flotar y de moverse. En Kids las flechas y el joystick quedan ocultos (el apuntado los sustituye), pero SALTAR y FLOTAR siguen visibles y el teclado sigue funcionando. **En Kids no aplican los límites del globo**: no hay pinchos, túneles ni compuertas, la hitbox del globo es la normal y el control es directo, sin inercia.
 
-## Límites del modo globo (solo MODO NORMAL)
+### MODO ADULTO (🔥 el más difícil)
+Para quien ya domina el juego: flotar gasta **aire** (~4 s seguidos, se recarga en el suelo), el **viento** empuja a Pou solo cuando flota, hay más pinchos y túneles desde antes, el globo es aún más grande (60×76) y el aire más lento (130 px/s). El score baja a 40/s. Los límites del globo de Normal aplican también aquí. La barra de aire y la dirección del viento se ven en el HUD.
 
-- **Tamaño y espacios estrechos.** Al inflarse como globo, Pou crece (hitbox de 40×52 a 54×68). No cabe por los túneles bajos (hueco libre de 56 px: pasa andando en forma normal, pero el globo no); si intentas inflarte debajo de una losa, no se infla y avisa «¡No cabe el globo aquí!». El globo puede volar por encima de la losa.
+## Límites del modo globo (modos NORMAL y ADULTO)
+
+- **Tamaño y espacios estrechos.** Al inflarse como globo, Pou crece (hitbox de 40×52 a 54×68 en Normal y a 60×76 en Adulto). No cabe por los túneles bajos (hueco libre de 56 px: pasa andando en forma normal, pero el globo no); si intentas inflarte debajo de una losa, no se infla y avisa «¡No cabe el globo aquí!». El globo puede volar por encima de la losa.
 - **Vulnerabilidad a obstáculos.** Los pinchos revientan el globo: aparece «¡POU SE REVENTÓ!» y hay que reintentar el nivel (score a 3000). En forma normal, tocar un pincho solo hace reaparecer a Pou en el inicio con −100 puntos, sin perder el nivel.
 - **Falta de peso e inercia.** Flotando, Pou **no empuja cajas ni presiona el botón pesado** del suelo. Desde el nivel 6, una compuerta tapa la puerta de la casa: solo se abre si Pou en forma normal (o una caja) presiona el botón del suelo. La compuerta **queda abierta** una vez activada en ese intento del nivel.
-- **Control de movimiento.** En el aire el desplazamiento es más lento (150 px/s en vez de 200) y con inercia: la velocidad se acerca al objetivo poco a poco, lo que dificulta frenar en seco cerca de peligros.
+- **Control de movimiento.** En el aire el desplazamiento es más lento (150 px/s en Normal, 130 px/s en Adulto) y con inercia: la velocidad se acerca al objetivo poco a poco, lo que dificulta frenar en seco cerca de peligros. En Adulto, además, el viento empuja a Pou mientras flota.
+
+## Versión
+**1.1.0** (package.json y título del juego): modos Normal/Kids/Adulto, selección de modo justo después del título, línea de modo visible en el título y barra de aire + viento en Adulto.
 
 ## Controles
 | Acción | Táctil (Android) | Teclado |
