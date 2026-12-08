@@ -24,14 +24,19 @@
    reaparece en el spawn con una pequeña penalización de score.
    Score: 3000 por nivel, baja ~25/s. Estrellas por score restante:
    >=2000: 3, >=1000: 2, si no 1.
-   Modos (antes de jugar): 'normal' (el juego actual, con todos los
-   límites del globo) y 'kids' (mismo juego, control por apuntado en
-   el canvas y sin límites del globo).
-   Límites del globo (solo modo normal): al flotar Pou crece
-   (hitbox 54x68) y no cabe por túneles bajos; los pinchos revientan
-   el globo (nivel fallido); flotando no empuja cajas ni presiona el
-   botón pesado que abre la compuerta de la puerta; y en el aire el
-   movimiento tiene inercia y es más lento (150 px/s).
+   Modos (justo después del título, antes de la historia): 'normal'
+   (el juego actual, con todos los límites del globo), 'kids' (mismo
+   juego, control por apuntado en el canvas y sin límites del globo)
+   y 'adult' (el más difícil: flotar gasta una barra de aire de ~4 s
+   que se recarga en el suelo, hay ráfagas de viento que empujan solo
+   al flotar, más pinchos, túneles desde el nivel 2, globo aún mayor
+   60x76, aire más lento 130 px/s y el score baja a 40/s).
+   Límites del globo (modos normal y adulto): al flotar Pou crece
+   (hitbox 54x68 en normal, 60x76 en adulto) y no cabe por túneles
+   bajos; los pinchos revientan el globo (nivel fallido); flotando
+   no empuja cajas ni presiona el botón pesado que abre la compuerta
+   de la puerta; y en el aire el movimiento tiene inercia y es más
+   lento (150 px/s en normal, 130 px/s en adulto).
    Logo: www/logo.webp (imagen de Liam + Pou) en título y modo. */
 (() => {
 'use strict';
@@ -57,14 +62,19 @@ const LEVEL_COUNT = 24;
 const WALK_SPEED = 200;          // px/s caminando
 const FLOAT_SPEED = 180;         // px/s lateral mientras flota (kids / apuntado)
 const FLOAT_SPEED_AIR = 150;     // px/s lateral en el aire, modo normal (con inercia)
+const FLOAT_SPEED_ADULT = 130;   // px/s lateral en el aire, modo adulto (con inercia)
 const JUMP_VY = -560;
 const GRAVITY = 1400;
-const FLOAT_RISE = -75;          // subida continua al flotar
+const FLOAT_RISE = -75;          // subida continua al flotar (normal y kids)
+const FLOAT_RISE_ADULT = -120;   // subida en adulto: más rápida para que 4 s de aire alcancen a subir a la casa
 const SCORE_START = 3000;
-const SCORE_DECAY = 25;          // puntos por segundo
+const SCORE_DECAY = 25;          // puntos por segundo (normal y kids)
+const SCORE_DECAY_ADULT = 40;    // puntos por segundo en modo adulto
 const FALL_PENALTY = 100;
 const NORMAL_W = 40, NORMAL_H = 52;   // hitbox de Pou normal
 const BALLOON_W = 54, BALLOON_H = 68; // hitbox de Pou globo (modo normal)
+const ADULT_BALLOON_W = 60, ADULT_BALLOON_H = 76; // hitbox de Pou globo (modo adulto)
+const AIR_MAX = 4;               // segundos de flotación continua en modo adulto
 
 /* ---------- Estado ---------- */
 const canvas = $('game');
@@ -89,24 +99,50 @@ let musicOn = true;
 let completedLevel = 0;          // índice del nivel recién completado
 let levelStars = 0;
 
-/* ---------- Modo de juego: 'normal' | 'kids' ---------- */
+/* ---------- Modo de juego: 'normal' | 'kids' | 'adult' ---------- */
 let gameMode = 'normal';
 try {
   const m = localStorage.getItem('pou-mode');
-  if (m === 'kids' || m === 'normal') gameMode = m;
+  if (m === 'kids' || m === 'normal' || m === 'adult') gameMode = m;
 } catch (e) {}
+// Energía de flotación (solo adulto): segundos de aire que quedan.
+let airLeft = AIR_MAX;
+// Viento (solo adulto): ráfagas horizontales que empujan solo al flotar.
+let wind = { dir: 1, strength: 0.4, timer: 3 };
+function updateAirHud() {
+  const wrap = $('air-wrap');
+  if (!wrap) return;
+  wrap.classList.toggle('hidden', gameMode !== 'adult');
+  if (gameMode !== 'adult') return;
+  const fill = $('air-fill');
+  fill.style.width = Math.round((airLeft / AIR_MAX) * 100) + '%';
+  fill.classList.toggle('low', airLeft < 1);
+  const arrow = $('wind-arrow');
+  const n = wind.strength < 0.55 ? 1 : wind.strength < 0.8 ? 2 : 3;
+  arrow.textContent = (wind.dir > 0 ? '→' : '←').repeat(n);
+}
+const MODE_LABELS = { normal: 'NORMAL', kids: 'KIDS', adult: 'ADULTO' };
+function updateModeLine() {
+  const el = $('mode-line');
+  if (el) el.textContent = 'MODO: ' + (MODE_LABELS[gameMode] || 'NORMAL');
+}
 // Apuntado del modo Kids: punto del mundo al que Pou se dirige (null = sin tocar).
 let kidsTarget = null;
 let kidsPointerId = null;
 function setGameMode(mode) {
-  gameMode = (mode === 'kids') ? 'kids' : 'normal';
+  gameMode = (mode === 'kids') ? 'kids' : (mode === 'adult') ? 'adult' : 'normal';
   try { localStorage.setItem('pou-mode', gameMode); } catch (e) {}
   applyGameMode();
 }
 function applyGameMode() {
   document.getElementById('game-shell').classList.toggle('kids-mode', gameMode === 'kids');
   const badge = $('mode-badge');
-  if (badge) badge.classList.toggle('hidden', gameMode !== 'kids');
+  if (badge) {
+    badge.classList.toggle('hidden', gameMode === 'normal');
+    badge.textContent = gameMode === 'kids' ? 'KIDS' : 'ADULTO';
+  }
+  updateModeLine();
+  updateAirHud();
 }
 
 /* ---------- Orientación horizontal ---------- */
@@ -571,11 +607,14 @@ function closeSettings() {
    techos bajos [x,y,w,h] (túnel: hueco libre 56px, cabe Pou normal
    de 52px pero no el globo de 68px), pinchos {x,y,w,h},
    botón pesado {x,y,w,h} y compuerta {x,y,w,h,open} en la puerta.
-   Los techos, pinchos, botón y compuerta SOLO existen en modo normal;
-   en modo Kids el mundo es limpio (sin peligros ni bloqueos).
+   Los techos, pinchos, botón y compuerta SOLO existen en los modos
+   normal y adulto; en modo Kids el mundo es limpio (sin peligros
+   ni bloqueos). En adulto hay más: túneles desde el nivel 2,
+   pinchos desde el nivel 3 (y un pincho extra en el suelo).
    La puerta se deriva de la casa: rect de 44x66 sobre la plataforma. */
 function buildLevel(n, mode) {
   const kids = mode === 'kids';
+  const adult = mode === 'adult';
   const ground = [0, GROUND_Y, W, H - GROUND_Y];
   if (n === 1) {
     return {
@@ -597,7 +636,7 @@ function buildLevel(n, mode) {
       plats: [ground, [120, 420, 720, 44], [460, 464, 40, 176]], // plataforma larga + pilar central
       boxes: [{ x: 150, y: 376, w: 44, h: 44 }],
       moving: [],
-      ceilings: [],
+      ceilings: adult ? [[150, 540, 150, 44]] : [], // túnel bajo en adulto desde el nivel 2
       spikes: [],
       button: null,
       gate: null,
@@ -639,18 +678,20 @@ function buildLevel(n, mode) {
       });
     }
   }
-  // Túnel bajo (solo normal, desde el nivel 3): losa a y=540 sobre el
-  // suelo (hueco libre 640-584=56px). Pou normal (52px) pasa andando;
-  // el globo (68px) no cabe y debe volar por encima de la losa.
-  const ceilings = (!kids && n >= 3) ? [[150, 540, 150, 44]] : [];
-  // Pinchos en el suelo (solo normal, desde el nivel 4): se pueden
-  // saltar por encima o pasar en forma normal (que solo reaparece).
-  const spikes = (!kids && n >= 4)
+  // Túnel bajo (normal desde el nivel 3, adulto desde el 2): losa a
+  // y=540 sobre el suelo (hueco libre 640-584=56px). Pou normal
+  // (52px) pasa andando; el globo (68px en normal, 76px en adulto)
+  // no cabe y debe volar por encima de la losa.
+  const ceilings = (!kids && n >= (adult ? 2 : 3)) ? [[150, 540, 150, 44]] : [];
+  // Pinchos en el suelo (normal desde el nivel 4; adulto desde el 3
+  // y con un pincho extra): se pueden saltar por encima o pasar en
+  // forma normal (que solo reaparece).
+  const spikes = (!kids && n >= (adult ? 3 : 4))
     ? [{ x: 520 + Math.floor(rnd() * 60), y: GROUND_Y - 16, w: 44, h: 16 }]
+        .concat(adult ? [{ x: 300 + Math.floor(rnd() * 40), y: GROUND_Y - 16, w: 44, h: 16 }] : [])
     : [];
-  // Botón pesado + compuerta en la puerta (solo normal, desde el 6):
-  // el botón está en el suelo del camino; la compuerta tapa la puerta
-  // hasta que Pou NORMAL (o una caja) presiona el botón. El globo no
+  // Botón pesado + compuerta en la puerta (normal y adulto, desde
+  // el 6): el botón está en el suelo del camino; la compuerta tapa
   // pesa: no lo activa. La compuerta queda abierta una vez activada.
   const door = { x: houseX - 22, y: houseY - 66, w: 44, h: 66 };
   const button = (!kids && n >= 6)
@@ -707,6 +748,10 @@ function setupLevel(idx) {
   kidsTarget = null;
   kidsPointerId = null;
   particles = [];
+  // Modo adulto: aire lleno y primera ráfaga de viento al empezar.
+  airLeft = AIR_MAX;
+  wind = { dir: Math.random() < 0.5 ? -1 : 1, strength: 0.3 + Math.random() * 0.4, timer: 3 + Math.random() * 3 };
+  updateAirHud();
   updateFloatButton();
   $('level-label').textContent = String(idx + 1);
   $('score').textContent = String(score);
@@ -818,30 +863,41 @@ function jump() {
   if (player.ground) { player.vy = JUMP_VY; player.ground = false; player.groundPlat = null; }
 }
 /* ---------- Tamaño de Pou según la forma (límite del globo) ---------- */
-// Al inflarse como globo (solo modo normal) Pou crece de 40x52 a
-// 54x68, con la parte de abajo fija (no se hunde en el suelo).
+// Al inflarse como globo (modos normal y adulto) Pou crece de 40x52
+// a 54x68 en normal y a 60x76 en adulto, con la parte de abajo fija
+// (no se hunde en el suelo). En Kids no hay límite de tamaño.
+function balloonSize() {
+  return gameMode === 'adult' ? { w: ADULT_BALLOON_W, h: ADULT_BALLOON_H }
+    : { w: BALLOON_W, h: BALLOON_H };
+}
 function applyPlayerSize() {
   if (!player) return;
   const bottom = player.y + player.h;
   const cx = player.x + player.w / 2;
-  const w = (floatMode && gameMode === 'normal') ? BALLOON_W : NORMAL_W;
-  const h = (floatMode && gameMode === 'normal') ? BALLOON_H : NORMAL_H;
+  const bs = balloonSize();
+  const w = (floatMode && gameMode !== 'kids') ? bs.w : NORMAL_W;
+  const h = (floatMode && gameMode !== 'kids') ? bs.h : NORMAL_H;
   player.w = w; player.h = h;
   player.x = clamp(cx - w / 2, 0, W - w);
   player.y = bottom - h;
 }
 // ¿Cabe el globo donde está Pou? (sin sólidos encima al inflarse).
 function canBalloon() {
-  if (gameMode !== 'normal') return true; // en Kids no hay límite de tamaño
+  if (gameMode === 'kids') return true; // en Kids no hay límite de tamaño
+  const bs = balloonSize();
   const bottom = player.y + player.h;
   const r = {
-    x: player.x + player.w / 2 - BALLOON_W / 2,
-    y: bottom - BALLOON_H, w: BALLOON_W, h: BALLOON_H,
+    x: player.x + player.w / 2 - bs.w / 2,
+    y: bottom - bs.h, w: bs.w, h: bs.h,
   };
   return !solidRects().some(s => intersects(r, s));
 }
 function setFloat(on) {
   if (state !== 'playing' || !running) return;
+  if (on && gameMode === 'adult' && airLeft <= 0.05) {
+    showToast('¡Sin aire! Toca el suelo para recargar');
+    return;
+  }
   if (on && !canBalloon()) {
     showToast('¡No cabe el globo aquí! Vuelve a tu forma normal');
     return;
@@ -853,7 +909,7 @@ function setFloat(on) {
   updateFloatButton();
 }
 function toggleFloat() { setFloat(!floatMode); }
-/* Globo reventado por un pincho: nivel fallido (solo modo normal). */
+/* Globo reventado por un pincho: nivel fallido (modos normal y adulto). */
 function burstBalloon() {
   running = false;
   state = 'failed';
@@ -890,8 +946,31 @@ function update(dt) {
   frame++;
   elapsed += dt;
   timePlayed += dt;
-  score = Math.max(0, score - SCORE_DECAY * dt);
+  const decay = gameMode === 'adult' ? SCORE_DECAY_ADULT : SCORE_DECAY;
+  score = Math.max(0, score - decay * dt);
   $('score').textContent = String(Math.floor(score));
+
+  // Modo adulto: el viento cambia cada 3-6 s (dirección e intensidad).
+  if (gameMode === 'adult') {
+    wind.timer -= dt;
+    if (wind.timer <= 0) {
+      wind.dir = Math.random() < 0.5 ? -1 : 1;
+      wind.strength = 0.3 + Math.random() * 0.4; // 0.3-0.7: empuja sin anular el control (máx. ~49 px/s)
+      wind.timer = 3 + Math.random() * 3;
+    }
+    // El aire se gasta flotando y se recarga en el suelo.
+    if (floatMode) {
+      airLeft -= dt;
+      if (airLeft <= 0) {
+        airLeft = 0;
+        setFloat(false);
+        showToast('¡Sin aire! Pou se desinfló');
+      }
+    } else if (player.ground) {
+      airLeft = Math.min(AIR_MAX, airLeft + dt * 2);
+    }
+    if (frame % 6 === 0) updateAirHud();
+  }
 
   // Plataformas móviles: oscilan verticalmente y arrastran a Pou si está encima.
   for (const m of world.moving) {
@@ -930,15 +1009,21 @@ function update(dt) {
     }
     if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   } else if (floatMode) {
-    // En el aire (modo normal) el movimiento tiene inercia y es más
-    // lento: vx se acerca al objetivo poco a poco (lerp dt*3.5).
-    const targetVx = dirX * FLOAT_SPEED_AIR;
+    // En el aire (modos normal y adulto) el movimiento tiene inercia
+    // y es más lento: vx se acerca al objetivo poco a poco (lerp
+    // dt*3.5). En adulto es aún más lento (130 px/s) y el viento
+    // empuja a Pou (solo flotando; en el suelo no afecta).
+    const airSpeed = gameMode === 'adult' ? FLOAT_SPEED_ADULT : FLOAT_SPEED_AIR;
+    const windPush = gameMode === 'adult' ? wind.dir * wind.strength * 70 : 0;
+    const targetVx = dirX * airSpeed + windPush;
     player.vx += (targetVx - player.vx) * Math.min(1, dt * 3.5);
     // Flotando con giroscopio: inclinar hacia adelante sube más rápido,
     // hacia atrás baja. Sin giroscopio, subida continua como en el original.
+    // En adulto la subida base es más rápida (-120) para que el aire alcance.
+    const riseBase = gameMode === 'adult' ? FLOAT_RISE_ADULT : FLOAT_RISE;
     player.vy = (controlMode === 'gyro' && gyroAvailable)
-      ? clamp(FLOAT_RISE + tiltY * 180, -260, 220)
-      : FLOAT_RISE;                       // subida continua
+      ? clamp(riseBase + tiltY * 180, -260, 220)
+      : riseBase;                           // subida continua
     if (frame % 4 === 0) emitParticle();
     if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   } else {
@@ -953,7 +1038,7 @@ function update(dt) {
   player.x = clamp(player.x, 0, W - player.w);
   for (const b of world.boxes) {
     if (!intersects(player, b)) continue;
-    if (floatMode && gameMode === 'normal') {
+    if (floatMode && gameMode !== 'kids') {
       // Sin peso: el globo NO empuja la caja; la caja es sólida por el lado.
       if (player.y + player.h - b.y > 14) player.x = prevX;
       continue;
@@ -1029,7 +1114,7 @@ function update(dt) {
     else { player.y = s.y + s.h; if (player.vy < 0) player.vy = 0; }
   }
 
-  // Botón pesado (solo modo normal): lo presiona Pou NORMAL o una
+  // Botón pesado (modos normal y adulto): lo presiona Pou NORMAL o una
   // caja encima. El globo no pesa y no lo activa. Al presionarse, la
   // compuerta queda abierta para siempre en ese intento del nivel.
   if (world.button && world.gate && !world.gate.open) {
@@ -1044,9 +1129,9 @@ function update(dt) {
     }
   }
 
-  // Pinchos (solo modo normal): el globo se revienta; Pou normal
-  // solo reaparece en el spawn, sin perder el nivel.
-  if (gameMode === 'normal') {
+  // Pinchos (modos normal y adulto): el globo se revienta; Pou
+  // normal solo reaparece en el spawn, sin perder el nivel.
+  if (gameMode !== 'kids') {
     for (const s of (world.spikes || [])) {
       if (!intersects(player, s)) continue;
       if (floatMode) { burstBalloon(); return; }
@@ -1470,13 +1555,15 @@ $('float-btn').addEventListener('pointerdown', e => {
 });
 
 /* ---------- Botones de pantallas ---------- */
+/* Flujo: Título → Modo → Historia → Niveles. */
 $('play-btn').addEventListener('click', () => {
-  Music.start(); requestGyroPermission(); lockLandscape(); showStory();
+  Music.start(); requestGyroPermission(); lockLandscape(); showMode();
 });
-$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); lockLandscape(); showMode(); });
-$('mode-normal-btn').addEventListener('click', () => { setGameMode('normal'); showLevels(); });
-$('mode-kids-btn').addEventListener('click', () => { setGameMode('kids'); showLevels(); });
-$('mode-back-btn').addEventListener('click', showStory);
+$('story-play-btn').addEventListener('click', () => { requestGyroPermission(); lockLandscape(); showLevels(); });
+$('mode-normal-btn').addEventListener('click', () => { setGameMode('normal'); showStory(); });
+$('mode-kids-btn').addEventListener('click', () => { setGameMode('kids'); showStory(); });
+$('mode-adult-btn').addEventListener('click', () => { setGameMode('adult'); showStory(); });
+$('mode-back-btn').addEventListener('click', showTitle);
 $('levels-back-btn').addEventListener('click', showMode);
 $('fail-retry-btn').addEventListener('click', () => startLevel(level));
 $('fail-levels-btn').addEventListener('click', showLevels);
@@ -1518,7 +1605,7 @@ window.addEventListener('keydown', e => {
   if (e.key === 'Escape' || e.key === 'p') {
     if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
   }
-  if (state === 'title' && e.key === 'Enter') showStory();
+  if (state === 'title' && e.key === 'Enter') showMode();
 });
 window.addEventListener('keyup', e => {
   if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = false;
@@ -1594,9 +1681,15 @@ window.POU_TEST = {
   },
   resetBtnLayout, enterEditMode, exitEditMode,
   updateHintVisibility,
-  // Modos Normal/Kids y apuntado (para pruebas)
+  // Modos Normal/Kids/Adulto y apuntado (para pruebas)
   get gameMode() { return gameMode; },
-  setGameMode, showMode, showLevels,
+  setGameMode, showMode, showLevels, showStory, showTitle,
+  get airLeft() { return airLeft; },
+  setAir(v) { airLeft = clamp(v, 0, AIR_MAX); updateAirHud(); },
+  get wind() { return { ...wind }; },
+  setWind(dir, strength) { wind.dir = dir >= 0 ? 1 : -1; wind.strength = clamp(strength, 0, 1); wind.timer = 99; updateAirHud(); },
+  get airMax() { return AIR_MAX; },
+  updateAirHud, balloonSize,
   get kidsTarget() { return kidsTarget; },
   worldFromClient,
   pointAt(x, y) { kidsTarget = { x, y }; },

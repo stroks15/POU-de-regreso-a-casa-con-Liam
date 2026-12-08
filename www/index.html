@@ -30,13 +30,21 @@
     <div id="toast" class="toast hidden"></div>
     <div id="hint-bar" class="hint-bar hidden"></div>
 
+    <!-- Barra de aire y viento (solo modo Adulto) -->
+    <div id="air-wrap" class="air-wrap hidden">
+      <span class="air-label">AIRE</span>
+      <div class="air-bar"><div id="air-fill"></div></div>
+      <span id="wind-arrow" class="wind-arrow" title="Viento">→</span>
+    </div>
+
     <!-- Pantalla de título (como el original) -->
     <div id="title-screen" class="overlay">
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
       <div id="logo-fallback" class="logo hidden">POU <span>BACK HOME</span></div>
-      <div class="version">v1.0</div>
+      <div class="version">v1.1</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
+      <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
     </div>
 
@@ -49,21 +57,25 @@
       </div>
     </div>
 
-    <!-- Selección de modo: Normal o Kids -->
-    <div id="mode-screen" class="overlay hidden">
+    <!-- Selección de modo: Normal, Kids o Adulto (compacta: cabe en 360 px de alto) -->
+    <div id="mode-screen" class="overlay mode-overlay hidden">
+      <button id="mode-back-btn" class="back-small" aria-label="Volver al título">←</button>
       <img class="mode-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam" onerror="this.remove()">
-      <h2 class="levels-title">¿CÓMO QUIERES JUGAR?</h2>
+      <h2 class="levels-title mode-title">¿CÓMO QUIERES JUGAR?</h2>
       <div class="mode-cards">
         <button id="mode-normal-btn" class="mode-card">
-          <span class="mode-card-title">🎮 MODO NORMAL</span>
-          <span class="mode-card-desc">El juego de siempre: flechas, joystick o giroscopio. ¡Cuidado! Como globo, Pou es más grande, no puede pasar por túneles bajos, los pinchos lo revientan y no puede empujar cajas ni pulsar botones.</span>
+          <span class="mode-card-title">🎮 NORMAL</span>
+          <span class="mode-card-desc">El juego de siempre: flechas, joystick o giroscopio. Como globo, Pou es más grande y los pinchos lo revientan.</span>
         </button>
         <button id="mode-kids-btn" class="mode-card kids">
-          <span class="mode-card-title">🧒 MODO KIDS</span>
-          <span class="mode-card-desc">¡Toca la pantalla y Pou va hacia donde apuntes! Apunta arriba para que flote y abajo para que camine. Sin pinchos ni peligros: solo diversión.</span>
+          <span class="mode-card-title">🧒 KIDS</span>
+          <span class="mode-card-desc">Toca la pantalla y Pou va hacia donde apuntes. Apunta arriba para flotar. Sin peligros.</span>
+        </button>
+        <button id="mode-adult-btn" class="mode-card adult">
+          <span class="mode-card-title">🔥 ADULTO</span>
+          <span class="mode-card-desc">El más difícil: flotar gasta aire, hay viento y más pinchos. ¡Llegar a casa cuesta!</span>
         </button>
       </div>
-      <button id="mode-back-btn" class="btn-green">← VOLVER</button>
     </div>
 
     <!-- Selector de niveles: 24 niveles, 4 filas x 6 columnas -->
