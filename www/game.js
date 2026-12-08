@@ -37,6 +37,13 @@
    no empuja cajas ni presiona el botón pesado que abre la compuerta
    de la puerta; y en el aire el movimiento tiene inercia y es más
    lento (150 px/s en normal, 130 px/s en adulto).
+   Estilo Red Ball 4 (modos normal y adulto): rampas/colinas con
+   pendiente, plataformas móviles horizontales, resortes, 3 estrellas
+   coleccionables por nivel (+150 cada una, contador ★ n/3 en el HUD),
+   puntos de control (banderas) que cambian el reaparecer, puentes de
+   madera y plataformas como colinas verdes redondeadas. En Kids solo
+   cambia la animación (squash & stretch, inclinación, parpadeo y
+   celebración al llegar a casa); sus niveles no se tocan.
    Logo: www/logo.webp (imagen de Liam + Pou) en título y modo. */
 (() => {
 'use strict';
@@ -75,6 +82,9 @@ const NORMAL_W = 40, NORMAL_H = 52;   // hitbox de Pou normal
 const BALLOON_W = 54, BALLOON_H = 68; // hitbox de Pou globo (modo normal)
 const ADULT_BALLOON_W = 60, ADULT_BALLOON_H = 76; // hitbox de Pou globo (modo adulto)
 const AIR_MAX = 4;               // segundos de flotación continua en modo adulto
+const SPRING_VY = -950;          // impulso hacia arriba al tocar un resorte
+const STAR_BONUS = 150;          // puntos por cada estrella coleccionable
+const STAR_COUNT = 3;            // estrellas coleccionables por nivel (normal y adulto)
 
 /* ---------- Estado ---------- */
 const canvas = $('game');
@@ -98,6 +108,15 @@ let world = null, player = null, particles = [];
 let musicOn = true;
 let completedLevel = 0;          // índice del nivel recién completado
 let levelStars = 0;
+let starsCollected = 0;          // estrellas coleccionables recogidas en este nivel
+// Animación estilo Red Ball 4 (solo modo Kids): squash al aterrizar,
+// fase del paso al caminar y celebración al llegar a casa.
+let squashT = 0;                 // 1 justo al aterrizar, decae a 0
+let walkPhase = 0;               // avanza con cada paso al caminar
+let celebrating = false;         // giro/salto de celebración al cruzar la puerta (Kids)
+let celebrateT = 0;              // segundos de celebración transcurridos
+// Reaparición tras reventar el globo: desde el último checkpoint.
+let pendingSpawn = null;
 
 /* ---------- Modo de juego: 'normal' | 'kids' | 'adult' ---------- */
 let gameMode = 'normal';
@@ -143,6 +162,7 @@ function applyGameMode() {
   }
   updateModeLine();
   updateAirHud();
+  updateStarHud();
 }
 
 /* ---------- Orientación horizontal ---------- */
@@ -668,13 +688,22 @@ function closeSettings() {
 
 /* ---------- Niveles ---------- */
 /* Cada nivel: spawn, plataformas [x,y,w,h], cajas {x,y,w,h},
-   plataformas móviles {x,y,w,h,baseY,amp,speed}, casa {x, platY},
+   plataformas móviles {x,y,w,h,baseY,amp,speed} (verticales) o
+   {axis:'x',baseX,ampX} (horizontales), casa {x, platY},
    techos bajos [x,y,w,h] (túnel: hueco libre 56px, cabe Pou normal
    de 52px pero no el globo de 68px), pinchos {x,y,w,h},
    botón pesado {x,y,w,h} y compuerta {x,y,w,h,open} en la puerta.
-   Los techos, pinchos, botón y compuerta SOLO existen en los modos
-   normal y adulto; en modo Kids el mundo es limpio (sin peligros
-   ni bloqueos). En adulto hay más: túneles desde el nivel 2,
+   Estilo Red Ball 4 (modos normal y adulto): rampas {x,y,w,h,dir}
+   (colinas verdes con pendiente; dir=1 sube hacia la derecha),
+   resortes {x,y,w,h} (impulsan hacia arriba), estrellas
+   coleccionables {x,y,taken} (3 por nivel, +150 cada una),
+   puntos de control {x,y,w,h,baseY,active} (banderas: el reaparecer
+   pasa a ser ahí) y puentes de madera (plataformas marcadas en
+   `wood`, misma colisión que una plataforma normal).
+   Los techos, pinchos, botón, compuerta, rampas, resortes, estrellas
+   y checkpoints SOLO existen en los modos normal y adulto; en modo
+   Kids el mundo es limpio (sin peligros ni bloqueos) y solo cambia
+   la animación. En adulto hay más: túneles desde el nivel 2,
    pinchos desde el nivel 3 (y un pincho extra en el suelo).
    La puerta se deriva de la casa: rect de 44x66 sobre la plataforma. */
 function buildLevel(n, mode) {
@@ -691,6 +720,12 @@ function buildLevel(n, mode) {
       spikes: [],
       button: null,
       gate: null,
+      // 1 estrella y 1 resorte opcionales (no cambian el nivel 1 original).
+      slopes: [],
+      springs: kids ? [] : [{ x: 95, y: GROUND_Y - 16, w: 44, h: 16, anim: 0 }],
+      stars: kids ? [] : [{ x: 700, y: 400, taken: false }],
+      checkpoints: [],
+      wood: [],
       house: { x: 710, platY: 470 },
       hint: 'Arrow key to move and jump · Press Z to transform, floating on sky · Back home to complete!',
     };
@@ -705,6 +740,11 @@ function buildLevel(n, mode) {
       spikes: [],
       button: null,
       gate: null,
+      slopes: [],
+      springs: kids ? [] : [{ x: 95, y: GROUND_Y - 16, w: 44, h: 16, anim: 0 }],
+      stars: kids ? [] : [{ x: 400, y: 340, taken: false }],
+      checkpoints: [],
+      wood: [],
       house: { x: 770, platY: 420 },
       hint: '',
     };
@@ -720,6 +760,7 @@ function buildLevel(n, mode) {
   plats.push([houseX - houseW / 2, houseY, houseW, 44]);
   // Escalera de plataformas desde la izquierda hasta la casa.
   const steps = 2 + Math.min(4, Math.floor((n - 1) / 3));
+  const stepRects = [];              // escalones, para rampas, estrellas y checkpoints
   let px = 90, py = GROUND_Y - 110;
   for (let i = 0; i < steps; i++) {
     const w = 110 + Math.floor(rnd() * 50);
@@ -727,11 +768,19 @@ function buildLevel(n, mode) {
     px += 120 + Math.floor(rnd() * 90);                   // hueco creciente
     if (px + w > houseX - houseW / 2 - 30) break;
     if (py < 240) py = 240;
-    plats.push([px, py, w, 20]);
+    const step = [px, py, w, 20];
+    plats.push(step);
+    stepRects.push(step);
     // Caja sobre algunas plataformas o en el suelo, como obstáculo/plataforma baja.
     if (n >= 4 && rnd() < 0.55) boxes.push({ x: px + 10 + Math.floor(rnd() * 40), y: py - 40, w: 40, h: 40 });
   }
-  if (n >= 4 && rnd() < 0.7) boxes.push({ x: 330 + Math.floor(rnd() * 80), y: GROUND_Y - 44, w: 44, h: 44 });
+  // Caja en el suelo: en Kids se queda donde estaba (mundo sin tocar);
+  // en normal/adulto se mueve a la derecha para dejar libre la colina.
+  if (n >= 4 && rnd() < 0.7) {
+    boxes.push(kids
+      ? { x: 330 + Math.floor(rnd() * 80), y: GROUND_Y - 44, w: 44, h: 44 }
+      : { x: 590 + Math.floor(rnd() * 40), y: GROUND_Y - 44, w: 44, h: 44 });
+  }
   // Plataformas móviles (suben y bajan) a partir del nivel 6.
   if (n >= 6) {
     const count = 1 + Math.min(2, Math.floor((n - 6) / 5));
@@ -743,6 +792,19 @@ function buildLevel(n, mode) {
       });
     }
   }
+  // Plataformas móviles horizontales (normal y adulto, desde el nivel 5):
+  // van de lado a lado y arrastran a Pou si está encima.
+  if (!kids && n >= 5) {
+    const hCount = n >= 12 ? 2 : 1;
+    for (let i = 0; i < hCount; i++) {
+      const baseX = 220 + Math.floor(rnd() * 220) + i * 180;
+      const my = i === 0 ? 460 + Math.floor(rnd() * 60) : 280 + Math.floor(rnd() * 40);
+      moving.push({
+        x: baseX, y: my, w: 120, h: 18, axis: 'x',
+        baseX, ampX: 60 + Math.floor(rnd() * 40), speed: 0.7 + rnd() * 0.6,
+      });
+    }
+  }
   // Túnel bajo (normal desde el nivel 3, adulto desde el 2): losa a
   // y=540 sobre el suelo (hueco libre 640-584=56px). Pou normal
   // (52px) pasa andando; el globo (68px en normal, 76px en adulto)
@@ -750,10 +812,11 @@ function buildLevel(n, mode) {
   const ceilings = (!kids && n >= (adult ? 2 : 3)) ? [[150, 540, 150, 44]] : [];
   // Pinchos en el suelo (normal desde el nivel 4; adulto desde el 3
   // y con un pincho extra): se pueden saltar por encima o pasar en
-  // forma normal (que solo reaparece).
+  // forma normal (que solo reaparece). El pincho extra de adulto va
+  // antes de la colina, para no quedar enterrado en ella.
   const spikes = (!kids && n >= (adult ? 3 : 4))
     ? [{ x: 520 + Math.floor(rnd() * 60), y: GROUND_Y - 16, w: 44, h: 16 }]
-        .concat(adult ? [{ x: 300 + Math.floor(rnd() * 40), y: GROUND_Y - 16, w: 44, h: 16 }] : [])
+        .concat(adult ? [{ x: 200 + Math.floor(rnd() * 30), y: GROUND_Y - 16, w: 44, h: 16 }] : [])
     : [];
   // Botón pesado + compuerta en la puerta (normal y adulto, desde
   // el 6): el botón está en el suelo del camino; la compuerta tapa
@@ -765,15 +828,81 @@ function buildLevel(n, mode) {
   const gate = (!kids && n >= 6)
     ? { x: door.x - 6, y: door.y, w: 56, h: 66, open: false }
     : null;
+  // ---- Elementos estilo Red Ball 4 (solo normal y adulto) ----
+  // En Kids el mundo se queda limpio: sin rampas, resortes, estrellas
+  // ni checkpoints (solo cambia la animación).
+  const slopes = [];
+  const springs = [];
+  const stars = [];
+  const checkpoints = [];
+  const wood = [];
+  if (!kids) {
+    // Colina en el suelo: dos rampas que forman un bache redondeado
+    // (sube hacia la derecha y baja hacia la izquierda). Está después
+    // del túnel (para que la cabeza de Pou no choque con la losa al
+    // subir) y antes del checkpoint y del botón.
+    slopes.push(
+      { x: 310, y: GROUND_Y - 40, w: 55, h: 40, dir: 1 },
+      { x: 365, y: GROUND_Y - 40, w: 55, h: 40, dir: -1 },
+    );
+    // Rampa entre escalones: une el final de un escalón con el
+    // siguiente, para subir caminando sin saltar el hueco.
+    const rampBetween = (a, b) => {
+      if (!a || !b) return;
+      const x = a[0] + a[2], w = b[0] - x, y = b[1], h = a[1] - b[1];
+      if (w >= 50 && h > 10) slopes.push({ x, y, w, h, dir: 1 });
+    };
+    rampBetween(stepRects[0], stepRects[1]);
+    if (n >= 8) rampBetween(stepRects[1], stepRects[2]);
+    // Puente de madera: el escalón más largo se dibuja como tablones.
+    if (stepRects.length) {
+      let longest = stepRects[0];
+      for (const s of stepRects) if (s[2] > longest[2]) longest = s;
+      wood.push(longest);
+    }
+    // Resorte en el suelo (desde el nivel 4), a la izquierda del túnel
+    // para que el salto no choque con la losa; desde el nivel 9, otro
+    // sobre el escalón más alto que no tenga caja encima.
+    springs.push({ x: 95, y: GROUND_Y - 16, w: 44, h: 16, anim: 0 });
+    if (n >= 9) {
+      const free = stepRects.filter(s =>
+        !boxes.some(b => b.y === s[1] - 40 && b.x + b.w > s[0] && b.x < s[0] + s[2]));
+      const top = free.length ? free[free.length - 1] : null;
+      if (top) springs.push({ x: top[0] + top[2] / 2 - 22, y: top[1] - 16, w: 44, h: 16, anim: 0 });
+    }
+    // 3 estrellas: sobre el primer escalón, sobre el resorte (o sobre
+    // la colina en el nivel 3, que aún no tiene resorte) y sobre la
+    // plataforma de la casa, junto a su borde izquierdo.
+    const s0 = stepRects[0];
+    if (s0) stars.push({ x: s0[0] + s0[2] / 2 - 12, y: s0[1] - 70, taken: false });
+    if (n >= 4) stars.push({ x: 105, y: GROUND_Y - 316, taken: false });
+    else stars.push({ x: 353, y: GROUND_Y - 100, taken: false });
+    stars.push({ x: houseX - houseW / 2 + 38, y: houseY - 70, taken: false });
+    // Puntos de control (banderas): uno en el suelo antes del botón y,
+    // desde el nivel 8, otro sobre el primer escalón.
+    checkpoints.push({ x: 430, y: GROUND_Y - 48, w: 24, h: 48, baseY: GROUND_Y, active: false });
+    if (n >= 8 && s0) {
+      checkpoints.push({ x: s0[0] + s0[2] / 2 - 12, y: s0[1] - 48, w: 24, h: 48, baseY: s0[1], active: false });
+    }
+  }
   return {
     spawn: { x: 70, y: 580 },
     plats, boxes, moving, ceilings, spikes, button, gate,
+    slopes, springs, stars, checkpoints, wood,
+    respawn: null,
     house: { x: houseX, platY: houseY },
     hint: '',
   };
 }
 function doorRect(lv) {
   return { x: lv.house.x - 22, y: lv.house.platY - 66, w: 44, h: 66 };
+}
+// Altura de la superficie de una rampa en una posición x (estilo Red
+// Ball 4): dir=1 sube hacia la derecha, dir=-1 sube hacia la izquierda.
+// `y` es el punto más alto de la rampa y `y + h` el más bajo.
+function slopeSurfaceY(s, x) {
+  const t = clamp((x - s.x) / s.w, 0, 1);
+  return s.dir === 1 ? s.y + s.h * (1 - t) : s.y + s.h * t;
 }
 // Zona que completa el nivel: la parte baja de la puerta. Así, parado
 // ENCIMA de una compuerta cerrada no se completa (hay que cruzarla).
@@ -803,11 +932,19 @@ function setupLevel(idx) {
   world = buildLevel(idx + 1, gameMode);
   world.boxes = world.boxes.map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
   world.moving = world.moving.map(m => ({ ...m }));
+  // Reintento tras reventar el globo: se reaparece en el último
+  // checkpoint del mismo nivel (si lo había); si no, en el inicio.
+  const start = (pendingSpawn && pendingSpawn.level === idx)
+    ? { x: pendingSpawn.x, y: pendingSpawn.y } : world.spawn;
+  pendingSpawn = null;
   player = {
-    x: world.spawn.x, y: world.spawn.y, w: NORMAL_W, h: NORMAL_H,
+    x: start.x, y: start.y, w: NORMAL_W, h: NORMAL_H,
     vx: 0, vy: 0, ground: false, face: 1, groundPlat: null,
   };
   score = SCORE_START;
+  starsCollected = 0;
+  squashT = 0; walkPhase = 0;
+  celebrating = false; celebrateT = 0;
   floatMode = false;
   leftHeld = rightHeld = false;
   kidsTarget = null;
@@ -817,6 +954,7 @@ function setupLevel(idx) {
   airLeft = AIR_MAX;
   wind = { dir: Math.random() < 0.5 ? -1 : 1, strength: 0.3 + Math.random() * 0.4, timer: 3 + Math.random() * 3 };
   updateAirHud();
+  updateStarHud();
   updateFloatButton();
   $('level-label').textContent = String(idx + 1);
   $('score').textContent = String(score);
@@ -974,8 +1112,10 @@ function setFloat(on) {
   updateFloatButton();
 }
 function toggleFloat() { setFloat(!floatMode); }
-/* Globo reventado por un pincho: nivel fallido (modos normal y adulto). */
+/* Globo reventado por un pincho: nivel fallido (modos normal y adulto).
+   El reintento vuelve a empezar en el último checkpoint tocado. */
 function burstBalloon() {
+  pendingSpawn = (world && world.respawn) ? { ...world.respawn, level } : null;
   running = false;
   state = 'failed';
   floatMode = false;
@@ -988,11 +1128,24 @@ function updateFloatButton() {
   b.classList.toggle('on', floatMode);
   b.setAttribute('aria-pressed', String(floatMode));
 }
+// Contador de estrellas coleccionables (★ n/3): solo en normal y adulto,
+// que son los modos con estrellas en el nivel.
+function updateStarHud() {
+  const wrap = $('star-wrap');
+  if (!wrap) return;
+  const show = gameMode !== 'kids' && !!world && (world.stars || []).length > 0;
+  wrap.classList.toggle('hidden', !show);
+  const count = $('star-count');
+  if (count) count.textContent = String(starsCollected);
+}
 function updateBestLabels() {
   document.querySelectorAll('.best-label').forEach(el => { el.textContent = String(best); });
 }
 function respawn() {
-  player.x = world.spawn.x; player.y = world.spawn.y;
+  // Se reaparece en el último checkpoint tocado (si lo hay) o en el
+  // inicio del nivel.
+  const sp = (world && world.respawn) || world.spawn;
+  player.x = sp.x; player.y = sp.y;
   player.vx = 0; player.vy = 0;
   setFloat(false);
   score = Math.max(0, score - FALL_PENALTY);
@@ -1012,8 +1165,12 @@ function update(dt) {
   elapsed += dt;
   timePlayed += dt;
   const decay = gameMode === 'adult' ? SCORE_DECAY_ADULT : SCORE_DECAY;
-  score = Math.max(0, score - decay * dt);
+  // Durante la celebración de Kids el score no baja.
+  if (!celebrating) score = Math.max(0, score - decay * dt);
   $('score').textContent = String(Math.floor(score));
+  // La animación de aterrizaje (Kids) se va suavizando.
+  squashT = Math.max(0, squashT - dt * 4);
+  if (celebrating) celebrateT += dt;
 
   // Modo adulto: el viento cambia cada 3-6 s (dirección e intensidad).
   if (gameMode === 'adult') {
@@ -1037,12 +1194,21 @@ function update(dt) {
     if (frame % 6 === 0) updateAirHud();
   }
 
-  // Plataformas móviles: oscilan verticalmente y arrastran a Pou si está encima.
+  // Plataformas móviles: oscilan y arrastran a Pou si está encima.
+  // Verticales (baseY/amp) u horizontales (axis 'x', baseX/ampX).
   for (const m of world.moving) {
-    const prevY = m.y;
-    m.y = m.baseY + Math.sin(elapsed * m.speed) * m.amp;
-    if (player.groundPlat === m) player.y += m.y - prevY;
+    if (m.axis === 'x') {
+      const prevX = m.x;
+      m.x = m.baseX + Math.sin(elapsed * m.speed) * (m.ampX || 60);
+      if (player.groundPlat === m) player.x += m.x - prevX;
+    } else {
+      const prevY = m.y;
+      m.y = m.baseY + Math.sin(elapsed * m.speed) * m.amp;
+      if (player.groundPlat === m) player.y += m.y - prevY;
+    }
   }
+  // Resortes: la compresión se va soltando.
+  for (const sp of (world.springs || [])) sp.anim = Math.max(0, (sp.anim || 0) - dt * 3);
 
   // Dirección horizontal: botones/teclado, joystick por arrastre,
   // o inclinación si el modo es giroscopio. Prioridad: botones/teclado,
@@ -1053,8 +1219,13 @@ function update(dt) {
     dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
   }
   // --- Modo Kids por apuntado: el dedo manda sobre todo lo demás. ---
-  const kidsPointing = gameMode === 'kids' && !!kidsTarget;
-  if (kidsPointing) {
+  const kidsPointing = gameMode === 'kids' && !!kidsTarget && !celebrating;
+  if (celebrating) {
+    // Celebración al llegar a casa: sin entrada; la física (salto y
+    // gravedad) sigue para el rebote alegre.
+    player.vx = 0;
+    player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+  } else if (kidsPointing) {
     const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
     const dx = kidsTarget.x - pcx, dy = kidsTarget.y - pcy;
     if (kidsTarget.y < player.y - 40) {
@@ -1096,6 +1267,10 @@ function update(dt) {
     player.vy = Math.min(player.vy + GRAVITY * dt, 760);
     if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   }
+  // Fase del paso (Kids): avanza al caminar, para el squash & stretch.
+  if (gameMode === 'kids' && player.ground && Math.abs(player.vx) > 20) {
+    walkPhase += Math.abs(player.vx) * dt * 0.055;
+  }
 
   // Integración horizontal + bloqueo lateral simple en cajas.
   const prevX = player.x;
@@ -1123,6 +1298,18 @@ function update(dt) {
     }
   }
 
+  // Rampas: no se atraviesa la colina por el lado alto. Si Pou está
+  // dentro de la colina (por debajo de su superficie), el globo se
+  // desliza por encima y a pie no la atraviesa (vuelve atrás).
+  for (const s of (world.slopes || [])) {
+    if (!intersects(player, { x: s.x, y: s.y, w: s.w, h: s.h })) continue;
+    const surfY = slopeSurfaceY(s, player.x + player.w / 2);
+    if (player.y + player.h - surfY > 24) {
+      if (floatMode) player.y = surfY - player.h;
+      else player.x = prevX;
+    }
+  }
+
   // Integración vertical + aterrizaje por arriba en plataformas y cajas.
   const prevBottom = player.y + player.h;
   player.y += player.vy * dt;
@@ -1130,12 +1317,35 @@ function update(dt) {
   player.ground = false;
   player.groundPlat = null;
   if (player.vy >= 0) {
-    for (const p of allPlats(world)) {
-      const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
-      if (intersects(player, r) && prevBottom <= r.y + 12) {
-        player.y = r.y - player.h; player.vy = 0; player.ground = true;
-        player.groundPlat = world.moving.find(m => m.x === p[0] && m.y === p[1]) || null;
+    // Rampas (primero: son la superficie más alta en su zona).
+    for (const s of (world.slopes || [])) {
+      const surfY = slopeSurfaceY(s, player.x + player.w / 2);
+      const cx = player.x + player.w / 2;
+      if (cx >= s.x - 4 && cx <= s.x + s.w + 4 &&
+          player.y + player.h >= surfY - 2 && prevBottom <= surfY + 24) {
+        player.y = surfY - player.h; player.vy = 0; player.ground = true;
+        player.groundPlat = null;
         break;
+      }
+    }
+    // Resortes: al caer o pisar encima, Pou sale impulsado hacia arriba.
+    if (!player.ground) {
+      for (const sp of (world.springs || [])) {
+        if (intersects(player, sp) && prevBottom <= sp.y + 20) {
+          player.y = sp.y - player.h; player.vy = SPRING_VY;
+          player.ground = false; sp.anim = 1;
+          break;
+        }
+      }
+    }
+    if (!player.ground) {
+      for (const p of allPlats(world)) {
+        const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
+        if (intersects(player, r) && prevBottom <= r.y + 12) {
+          player.y = r.y - player.h; player.vy = 0; player.ground = true;
+          player.groundPlat = world.moving.find(m => m.x === p[0] && m.y === p[1]) || null;
+          break;
+        }
       }
     }
     if (!player.ground) {
@@ -1146,7 +1356,14 @@ function update(dt) {
       }
     }
   }
-  if (!floatMode && player.ground && !wasGround) { /* aterrizaje */ }
+  if (!floatMode && player.ground && !wasGround) {
+    // Aterrizaje: en Kids Pou se aplasta un instante (squash) y, si está
+    // celebrando, vuelve a saltar de alegría.
+    if (gameMode === 'kids') squashT = 1;
+    if (celebrating) {
+      player.vy = -380; player.ground = false; player.groundPlat = null;
+    }
+  }
 
   // Gravedad y apoyo de las cajas.
   for (const b of world.boxes) {
@@ -1179,6 +1396,39 @@ function update(dt) {
     else { player.y = s.y + s.h; if (player.vy < 0) player.vy = 0; }
   }
 
+  // Estrellas coleccionables (normal y adulto): +150 al score y
+  // contador en el HUD. Se recogen al tocarlas (zona un poco amplia).
+  for (const st of (world.stars || [])) {
+    if (st.taken) continue;
+    const r = { x: st.x - 6, y: st.y - 6, w: 36, h: 36 };
+    if (intersects(player, r)) {
+      st.taken = true;
+      starsCollected++;
+      score += STAR_BONUS;
+      updateStarHud();
+      showToast('¡Estrella! +' + STAR_BONUS);
+      for (let i = 0; i < 8; i++) {
+        particles.push({
+          x: st.x + 12, y: st.y + 12,
+          vx: (Math.random() - 0.5) * 160, vy: -40 - Math.random() * 120,
+          life: 0.5 + Math.random() * 0.3, max: 0.8, size: 2 + Math.random() * 3,
+        });
+      }
+    }
+  }
+
+  // Puntos de control (banderas): al tocar una, el reaparecer pasa a
+  // ser ahí en vez del inicio del nivel.
+  for (const cp of (world.checkpoints || [])) {
+    if (cp.active) continue;
+    const zone = { x: cp.x - 8, y: cp.y, w: cp.w + 16, h: cp.h };
+    if (intersects(player, zone)) {
+      cp.active = true;
+      world.respawn = { x: cp.x + cp.w / 2 - NORMAL_W / 2, y: cp.baseY - NORMAL_H };
+      showToast('¡Punto de control!');
+    }
+  }
+
   // Botón pesado (modos normal y adulto): lo presiona Pou NORMAL o una
   // caja encima. El globo no pesa y no lo activa. Al presionarse, la
   // compuerta queda abierta para siempre en ese intento del nivel.
@@ -1209,7 +1459,19 @@ function update(dt) {
 
   // Puerta: al cruzar su parte baja, nivel completado. En modo normal,
   // si hay compuerta, debe estar abierta; en Kids nunca hay compuerta.
+  // En Kids, antes de completar, Pou celebra: salta y gira de alegría
+  // durante ~1 s y luego se muestra la pantalla de nivel completado.
   if (intersects(player, doorTriggerRect(world)) && (!world.gate || world.gate.open)) {
+    if (gameMode === 'kids' && !celebrating) {
+      celebrating = true; celebrateT = 0;
+      if (floatMode) setFloat(false); // celebrar en forma normal
+      player.vy = -420; player.ground = false; player.groundPlat = null;
+      return;
+    }
+    if (!celebrating) { completeLevel(); return; }
+  }
+  if (celebrating && celebrateT >= 1.1) {
+    celebrating = false;
     completeLevel(); return;
   }
 }
@@ -1324,9 +1586,13 @@ function drawFullBackground(cw, ch, scale, ox, oy) {
   }
 }
 function drawPlatform(x, y, w, h) {
+  // Colina estilo Red Ball 4: borde superior verde redondeado y tierra
+  // marrón con motas.
+  const r = Math.min(10, h / 2, w / 2);
   ctx.fillStyle = '#6b3f1d'; ctx.fillRect(x, y + 6, w, h);          // tierra
   ctx.fillStyle = '#a76a3c'; ctx.fillRect(x, y + 3, w, h - 3);
-  ctx.fillStyle = '#5ec92e'; ctx.fillRect(x, y, w, 9);              // hierba
+  ctx.fillStyle = '#5ec92e';                                        // hierba
+  ctx.beginPath(); ctx.roundRect(x, y, w, 12, [r, r, 0, 0]); ctx.fill();
   // Briznas de hierba en el borde superior
   ctx.fillStyle = '#3da33d';
   for (let xx = x + 6; xx < x + w - 6; xx += 14) {
@@ -1339,6 +1605,106 @@ function drawPlatform(x, y, w, h) {
   // Motas oscuras en la tierra
   ctx.fillStyle = '#5e3a17';
   for (let xx = x + 12; xx < x + w - 8; xx += 34) ctx.fillRect(xx, y + 24, 5, 4);
+}
+// Rampa / colina verde redondeada estilo Red Ball 4: la superficie se
+// dibuja con una curva suave (la colisión usa la línea recta) y la
+// tierra rellena hasta abajo.
+function drawSlope(s) {
+  const x0 = s.x, x1 = s.x + s.w;
+  const y0 = slopeSurfaceY(s, x0), y1 = slopeSurfaceY(s, x1);
+  const mx = (x0 + x1) / 2, my = Math.min(y0, y1) - 3;
+  const bottom = s.y + s.h;
+  // Tierra (cuña bajo la superficie).
+  ctx.fillStyle = '#a76a3c';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + 5);
+  ctx.quadraticCurveTo(mx, my + 5, x1, y1 + 5);
+  ctx.lineTo(x1, bottom);
+  ctx.lineTo(x0, bottom);
+  ctx.closePath(); ctx.fill();
+  // Hierba gruesa siguiendo la superficie (el borde superior de la
+  // hierba queda a la altura de la línea de colisión).
+  ctx.strokeStyle = '#5ec92e'; ctx.lineWidth = 10; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x0, y0 + 5);
+  ctx.quadraticCurveTo(mx, my + 5, x1, y1 + 5);
+  ctx.stroke();
+  // Briznas de hierba sobre la superficie.
+  ctx.strokeStyle = '#3da33d'; ctx.lineWidth = 2;
+  for (let t = 0.15; t < 1; t += 0.25) {
+    const bx = x0 + (x1 - x0) * t;
+    const by = slopeSurfaceY(s, bx) + 2;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 2, by - 6); ctx.stroke();
+  }
+  // Motas oscuras en la tierra.
+  ctx.fillStyle = '#5e3a17';
+  for (let xx = x0 + 10; xx < x1 - 8; xx += 26) {
+    ctx.fillRect(xx, Math.min(bottom - 8, slopeSurfaceY(s, xx) + 22), 5, 4);
+  }
+}
+// Puente de madera: tablones verticales con juntas y travesaños.
+function drawWoodBridge(x, y, w, h) {
+  ctx.fillStyle = '#8a5a2b'; ctx.fillRect(x, y, w, h);
+  ctx.fillStyle = '#a9743f';
+  for (let px = x; px < x + w; px += 16) ctx.fillRect(px + 2, y + 2, 12, h - 4);
+  ctx.fillStyle = '#6b4423';
+  for (let px = x + 16; px < x + w; px += 16) ctx.fillRect(px - 1, y, 2, h);
+  ctx.fillStyle = '#5e3a17'; ctx.fillRect(x, y, w, 3); ctx.fillRect(x, y + h - 3, w, 3);
+  ctx.fillStyle = '#3d3d3d';
+  for (let px = x + 8; px < x + w; px += 16) { ctx.fillRect(px, y + 4, 2, 2); ctx.fillRect(px, y + h - 6, 2, 2); }
+}
+// Resorte (trampolín): base gris, muelle rojo en zigzag y plataforma
+// amarilla arriba, que se comprime al rebotar (sp.anim 1 → 0).
+function drawSpring(sp) {
+  const squash = (sp.anim || 0) * 0.45;
+  const padY = sp.y + 8 * squash;
+  ctx.fillStyle = '#5d6b76';
+  ctx.fillRect(sp.x - 2, sp.y + sp.h - 4, sp.w + 4, 4);
+  ctx.strokeStyle = '#e33d1e'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath();
+  const top = padY + 7, bot = sp.y + sp.h - 4;
+  for (let i = 0; i <= 6; i++) {
+    const yy = bot - (i / 6) * (bot - top);
+    const xx = sp.x + sp.w / 2 + (i % 2 === 0 ? -10 : 10);
+    if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#ffd93b'; ctx.strokeStyle = '#8a6d1f'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(sp.x, padY, sp.w, 7, 3); ctx.fill(); ctx.stroke();
+}
+// Estrella coleccionable de 5 puntas, amarilla con brillo, flotando.
+function drawStarShape(cx, cy, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const rad = i % 2 === 0 ? r : r * 0.45;
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+function drawStar(st) {
+  const bob = Math.sin(elapsed * 2 + st.x * 0.05) * 4;
+  const cx = st.x + 12, cy = st.y + 12 + bob;
+  ctx.fillStyle = '#ffd93b'; ctx.strokeStyle = '#e8a100'; ctx.lineWidth = 2;
+  drawStarShape(cx, cy, 13); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  drawStarShape(cx - 3, cy - 4, 4); ctx.fill();
+}
+// Punto de control (bandera): mástil con bandera roja; verde cuando ya
+// es el punto de reaparición.
+function drawCheckpoint(cp) {
+  ctx.fillStyle = '#8a5a2b';
+  ctx.fillRect(cp.x + cp.w / 2 - 2, cp.y, 4, cp.h);
+  ctx.fillStyle = cp.active ? '#3d9e4d' : '#e33d1e';
+  ctx.beginPath();
+  ctx.moveTo(cp.x + cp.w / 2 + 2, cp.y);
+  ctx.lineTo(cp.x + cp.w / 2 + 22, cp.y + 7);
+  ctx.lineTo(cp.x + cp.w / 2 + 2, cp.y + 14);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = cp.active ? '#1f6b2c' : '#7a1500'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.fillStyle = '#5d6b76';
+  ctx.beginPath(); ctx.ellipse(cp.x + cp.w / 2, cp.y + cp.h, 10, 4, 0, 0, 7); ctx.fill();
 }
 function drawBox(b) {
   ctx.fillStyle = '#c89a5a'; ctx.fillRect(b.x, b.y, b.w, b.h);
@@ -1445,12 +1811,26 @@ function drawPou() {
   // Diseño de la foto de referencia (sin fondo): cuerpo beige en forma
   // de pera/triángulo redondeado, ojos enormes mirando arriba a la
   // derecha, boca grande abierta y brazos/pies pequeños.
+  // Animación estilo Red Ball 4 (solo modo Kids): squash & stretch al
+  // caminar, inclinación al moverse, parpadeo y giro de celebración.
+  const kids = gameMode === 'kids';
   const cx = player.x + player.w / 2, cy = player.y + player.h / 2;
   ctx.save();
   ctx.translate(cx, cy);
+  // Inclinación leve hacia el lado al moverse, como si rodara el cuerpo.
+  if (kids && !floatMode && player.ground && Math.abs(player.vx) > 20) {
+    ctx.rotate(clamp(player.vx / WALK_SPEED, -1, 1) * 0.08);
+  }
+  // Giro de celebración al llegar a casa (casi una vuelta completa).
+  if (celebrating) ctx.rotate(celebrateT * Math.PI * 2 * 0.9);
   ctx.scale(player.face, 1);
   if (floatMode) {
     // Misma cara, cuerpo redondo de globo, ojos apretados "> <".
+    // En Kids, el globo también respira con squash & stretch suave.
+    if (kids) {
+      const s = Math.sin(frame * 0.14) * 0.06;
+      ctx.scale(1 - s, 1 + s);
+    }
     const g = ctx.createRadialGradient(-8, -10, 3, 0, 0, 30);
     g.addColorStop(0, '#f2c79b'); g.addColorStop(0.7, '#e8b183'); g.addColorStop(1, '#d99b66');
     ctx.fillStyle = g;
@@ -1465,8 +1845,22 @@ function drawPou() {
     ctx.fillStyle = '#7e2f1c';
     ctx.beginPath(); ctx.ellipse(0, 8, 4.5, 6, 0, 0, 7); ctx.fill();
   } else {
-    const squash = player.ground ? Math.sin(frame * 0.16) * 0.03 : 0;
-    ctx.scale(1 + squash, 1 - squash);
+    // Squash & stretch: en Kids es marcado (un paso = aplastar y
+    // estirar; al saltar se estira; al aterrizar se aplasta). En los
+    // demás modos se queda el squash leve de antes.
+    let sx = 1, sy = 1;
+    if (kids) {
+      if (player.ground && Math.abs(player.vx) > 20) {
+        const s = Math.sin(walkPhase) * 0.10;
+        sx = 1 + s; sy = 1 - s;
+      }
+      if (!player.ground && player.vy < 0) { sx = 0.92; sy = 1.1; } // estirarse al subir
+      if (squashT > 0) { sx = 1 + 0.16 * squashT; sy = 1 - 0.16 * squashT; } // aplastarse al aterrizar
+    } else {
+      const squash = player.ground ? Math.sin(frame * 0.16) * 0.03 : 0;
+      sx = 1 + squash; sy = 1 - squash;
+    }
+    ctx.scale(sx, sy);
     // Pies (detrás del cuerpo).
     ctx.fillStyle = '#dfa878';
     ctx.strokeStyle = '#b97f4e'; ctx.lineWidth = 1.5;
@@ -1493,7 +1887,14 @@ function drawPou() {
     ctx.beginPath(); ctx.ellipse(-12, -14, 6, 12, -0.25, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
     // Ojos enormes: blanco con contorno negro, pupilas mirando arriba a la derecha.
+    // En Kids, Pou parpadea un instante cada pocos segundos.
+    const blink = kids && (elapsed % 3.6) < 0.12;
     const eye = (ex) => {
+      if (blink) {
+        ctx.strokeStyle = '#191919'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(ex - 7, -20); ctx.lineTo(ex + 7, -20); ctx.stroke();
+        return;
+      }
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#191919'; ctx.lineWidth = 2.5;
       ctx.beginPath(); ctx.arc(ex, -20, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#111';
@@ -1517,10 +1918,18 @@ function draw() {
   // El fondo ya pinta el cielo del área de juego, así que no se repinta.
   drawFullBackground(cw, ch, scale, ox, oy);
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
-  for (const p of world.plats) drawPlatform(p[0], p[1], p[2], p[3]);
+  for (const p of world.plats) {
+    // El escalón más largo de algunos niveles es un puente de madera.
+    if ((world.wood || []).includes(p)) drawWoodBridge(p[0], p[1], p[2], p[3]);
+    else drawPlatform(p[0], p[1], p[2], p[3]);
+  }
+  for (const s of (world.slopes || [])) drawSlope(s);
   for (const m of world.moving) drawPlatform(m.x, m.y, m.w, m.h);
   for (const c of (world.ceilings || [])) drawPlatform(c[0], c[1], c[2], c[3]);
   for (const b of world.boxes) drawBox(b);
+  for (const sp of (world.springs || [])) drawSpring(sp);
+  for (const st of (world.stars || [])) if (!st.taken) drawStar(st);
+  for (const cp of (world.checkpoints || [])) drawCheckpoint(cp);
   drawSpikes();
   drawButton();
   drawHouse(world.house.x, world.house.platY);
@@ -1784,5 +2193,14 @@ window.POU_TEST = {
   get gateOpen() { return world.gate ? world.gate.open : true; },
   get failed() { return state === 'failed'; },
   burstBalloon, applyPlayerSize, canBalloon,
+  // Elementos estilo Red Ball 4 y animación Kids (para pruebas)
+  slopeSurfaceY,
+  get starsCollected() { return starsCollected; },
+  get squashT() { return squashT; },
+  get walkPhase() { return walkPhase; },
+  get celebrating() { return celebrating; },
+  get pendingSpawn() { return pendingSpawn; },
+  get respawnPoint() { return world && world.respawn ? { ...world.respawn } : null; },
+  updateStarHud,
 };
 })();
