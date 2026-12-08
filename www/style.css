@@ -10,6 +10,14 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#1c7fc4;col
   touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none}
 body{display:flex;align-items:center;justify-content:center}
 #game-shell{width:100vw;height:100dvh;display:block;background:linear-gradient(#2aa9f2,#7ed0f7)}
+/* Respaldo cuando el bloqueo nativo a paisaje falla y el teléfono está
+   en vertical (rotación automática apagada): se gira TODO el juego 90°
+   en sentido horario. La caja pasa a medir 100vh de ancho × 100vw de
+   alto, centrada; al girar el teléfono físicamente a horizontal, el
+   juego se ve derecho y ocupa toda la pantalla. Los overlays, el HUD y
+   los controles van dentro y giran con él. */
+#game-shell.rotated{position:fixed;top:50%;left:50%;width:100vh;height:100vw;
+  transform:translate(-50%,-50%) rotate(90deg)}
 #game-frame{position:relative;width:100%;height:100%;overflow:hidden;background:#2aa9f2}
 canvas{width:100%;height:100%;display:block}
 

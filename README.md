@@ -12,7 +12,7 @@ Reconstrucción HTML5 Canvas del juego Flash original **«POU BACK HOME» v1.0**
 - **Modo Adulto:** el más difícil. Flotar gasta una **barra de aire** de ~4 s (se recarga en el suelo; al agotarse Pou se desinfla y cae, con aviso «¡Sin aire!»), hay **ráfagas de viento** horizontales que cambian cada 3–6 s y empujan a Pou solo cuando flota (flechas en el HUD indican dirección y fuerza), más pinchos y túneles desde antes, globo aún mayor (60×76) y aire más lento (130 px/s), pero la subida flotando es más rápida para que el aire sí alcance a llegar a la casa. Los límites del globo de Normal aplican también aquí. Se muestra como insignia «ADULTO» en el HUD y la barra de aire + viento solo aparece en este modo.
 - **Progreso:** niveles desbloqueados, score total y récord se guardan en `localStorage` (`pou-progress`, `pou-best`). Opcionalmente se sincroniza con Supabase (tabla `user_progress`, solo con sesión iniciada); sin Supabase el juego funciona igual.
 - **Música:** melodía sencilla generada por WebAudio (sin archivos de audio), con interruptor en el menú de pausa.
-- **Siempre horizontal:** al pulsar Jugar y al empezar cada nivel el juego intenta bloquear la orientación a paisaje (plugin de Capacitor ScreenOrientation en la APK; si no, la API web `screen.orientation`). Si el bloqueo falla y el teléfono está en vertical, aparece el aviso «Gira el teléfono para jugar en horizontal».
+- **Siempre horizontal, aunque la rotación automática esté apagada:** el juego intenta el bloqueo nativo a paisaje al cargar, en cada gesto (primer toque/tecla), al volver a primer plano y al empezar cada nivel (plugin de Capacitor ScreenOrientation en la APK; si no, la API web `screen.orientation`). Si el bloqueo falla y el teléfono sigue en vertical, todo el juego se gira 90° con CSS (`#game-shell.rotated`) para que se vea en horizontal al girar el teléfono físicamente: el táctil (apuntado Kids, joystick, arrastre de botones) convierte las coordenadas al sistema girado y el aviso «Gira el teléfono» queda oculto. Mientras el giro CSS está activo, el giroscopio se desactiva (sus ejes no corresponden al juego) y se usan los botones; la preferencia guardada no cambia y el giro vuelve solo si el bloqueo nativo llega a funcionar.
 - **Pantalla completa:** el juego ocupa todo el viewport; el HUD (pausa, nombre, LEVELS y SCORE, en pequeño) y los controles van superpuestos dentro del juego. El cielo, los árboles y el suelo se dibujan a lo ancho de toda la pantalla, sin franjas negras. Los menús (título, historia, niveles, pausa, fin de nivel) caben siempre en el área visible y la barra de instrucciones nunca los tapa.
 
 ## Modos de juego
@@ -36,7 +36,7 @@ Para quien ya domina el juego: flotar gasta **aire** (~4 s seguidos, se recarga 
 - **Control de movimiento.** En el aire el desplazamiento es más lento (150 px/s en Normal, 130 px/s en Adulto) y con inercia: la velocidad se acerca al objetivo poco a poco, lo que dificulta frenar en seco cerca de peligros. En Adulto, además, el viento empuja a Pou mientras flota.
 
 ## Versión
-**1.1.0** (package.json y título del juego): modos Normal/Kids/Adulto, selección de modo justo después del título, línea de modo visible en el título y barra de aire + viento en Adulto.
+**1.1.1** (package.json y título del juego): apertura siempre en horizontal aunque la rotación automática esté apagada (bloqueo nativo reintentado + giro CSS de 90° como respaldo, con táctil adaptado y giroscopio desactivado mientras el giro está activo). Antes, 1.1.0: modos Normal/Kids/Adulto, selección de modo justo después del título, línea de modo visible en el título y barra de aire + viento en Adulto.
 
 ## Controles
 | Acción | Táctil (Android) | Teclado |
@@ -67,6 +67,7 @@ En los teléfonos que lo tienen, **flotar también se puede controlar inclinando
 - Al empezar a jugar, si se detecta giroscopio aparece un **mensaje emergente** que explica cómo flotar con él y que se puede cambiar en Ajustes.
 - En **Ajustes ⚙** (dentro del menú de pausa) se puede cambiar en cualquier momento entre **Giroscopio** y **Botones**. Si el teléfono no tiene giroscopio, o no se detecta, el juego usa los botones y la opción de giroscopio aparece desactivada.
 - En modo giroscopio los botones ◀ ▶ y el joystick se ocultan (los sustituye la inclinación) y quedan SALTAR y FLOTAR. El teclado sigue funcionando igual en ambos modos.
+- **Excepción:** mientras el juego está girado por CSS (rotación automática apagada y bloqueo nativo fallido), el giroscopio se desactiva y se usan los botones; en Ajustes se indica así. La preferencia no se pierde: el giro vuelve solo cuando el bloqueo a paisaje funcione.
 
 ## Desarrollo
 - HTML5 Canvas y JavaScript Vanilla, sin framework de juego. Canvas interno 960×720 (4:3), con el fondo extendido a lo ancho de toda la pantalla.

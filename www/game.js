@@ -146,35 +146,82 @@ function applyGameMode() {
 }
 
 /* ---------- Orientación horizontal ---------- */
+// El juego abre y se juega en horizontal aunque la rotación automática
+// del teléfono esté apagada. Dos capas:
+//  1) bloqueo nativo (plugin Capacitor y luego screen.orientation.lock),
+//     intentado al cargar, en cada gesto y al volver a primer plano;
+//  2) respaldo CSS: si el bloqueo falla y el viewport sigue en vertical,
+//     todo el juego se gira 90° con la clase `rotated` en #game-shell.
 let landscapeLocked = false;     // true si el bloqueo a paisaje tuvo éxito
 let landscapeLockTried = false;
+let lockAttempts = 0;            // intentos reales de bloqueo (para pruebas)
+let lastLockAttempt = 0;         // para no insistir más de 1 vez cada 1.5 s
 async function lockLandscape() {
+  if (landscapeLocked) return true;
+  const now = Date.now();
+  if (now - lastLockAttempt < 1500) return false;
+  lastLockAttempt = now;
+  lockAttempts++;
   landscapeLockTried = true;
   try {
     // 1) Plugin de Capacitor (APK Android, @capacitor/screen-orientation).
     const cap = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
     if (cap && typeof cap.lock === 'function') {
       await cap.lock({ orientation: 'landscape' });
-      landscapeLocked = true; updateRotateHint(); return true;
+      landscapeLocked = true; updateLandscapeMode(); return true;
     }
   } catch (e) { /* cae al siguiente método */ }
   try {
     // 2) API web estándar (navegador / WebView).
     if (screen.orientation && typeof screen.orientation.lock === 'function') {
       await screen.orientation.lock('landscape');
-      landscapeLocked = true; updateRotateHint(); return true;
+      landscapeLocked = true; updateLandscapeMode(); return true;
     }
   } catch (e) { /* el bloqueo no se pudo aplicar */ }
-  landscapeLocked = false; updateRotateHint(); return false;
+  landscapeLocked = false; updateLandscapeMode(); return false;
 }
 function isPortrait() {
   try { return window.innerHeight > window.innerWidth; } catch (e) { return false; }
 }
+// true cuando el respaldo CSS está girando el juego 90°.
+function isRotated() {
+  try { return document.getElementById('game-shell').classList.contains('rotated'); }
+  catch (e) { return false; }
+}
+// Decide si hace falta el giro CSS y actualiza el aviso. Se llama en
+// resize(), tras cada intento de bloqueo y al volver a primer plano.
+function updateLandscapeMode() {
+  const shell = document.getElementById('game-shell');
+  if (!shell) return;
+  shell.classList.toggle('rotated', isPortrait() && !landscapeLocked);
+  updateRotateHint();
+  applyControlMode(); // el giroscopio se desactiva mientras rotated
+}
 function updateRotateHint() {
   const el = $('rotate-hint');
   if (!el) return;
-  // Solo se muestra si la pantalla está en vertical y el bloqueo falló.
-  el.classList.toggle('hidden', !(isPortrait() && !landscapeLocked));
+  // Último recurso: solo se muestra si la pantalla está en vertical,
+  // el bloqueo falló Y el giro CSS no se pudo aplicar (no debería pasar).
+  el.classList.toggle('hidden', !(isPortrait() && !landscapeLocked && !isRotated()));
+}
+// Convierte un punto de pantalla (cliente) a coordenadas locales del
+// elemento (origen en su esquina superior izquierda, en su propio
+// sistema de coordenadas, sin transformar). Con el giro CSS de 90° en
+// sentido horario, el eje local +x apunta hacia abajo en la pantalla y
+// el +y hacia la izquierda: localX = v*W, localY = (1-u)*H, con
+// u/v las fracciones del punto dentro del rect ya girado.
+function screenToLocal(clientX, clientY, el) {
+  const r = el.getBoundingClientRect();
+  if (!isRotated()) return { x: clientX - r.left, y: clientY - r.top };
+  const u = r.width ? (clientX - r.left) / r.width : 0;
+  const v = r.height ? (clientY - r.top) / r.height : 0;
+  return { x: v * el.clientWidth, y: (1 - u) * el.clientHeight };
+}
+// Deltas de puntero (pantalla) a deltas locales (juego) con el giro CSS:
+// un arrastre hacia la derecha de la pantalla girada es local +x.
+function screenDeltaToLocal(dx, dy) {
+  if (!isRotated()) return { dx, dy };
+  return { dx: dy, dy: -dx };
 }
 
 /* ---------- Esquema de control táctil: 'arrows' | 'drag' ---------- */
@@ -201,7 +248,7 @@ function updateJoystickVisibility() {
   const j = $('joystick');
   if (!j) return;
   // Visible solo en modo arrastre y cuando el giroscopio no lo sustituye.
-  const show = controlScheme === 'drag' && !(controlMode === 'gyro' && gyroAvailable);
+  const show = controlScheme === 'drag' && !gyroActive();
   j.classList.toggle('hidden', !show);
 }
 
@@ -321,12 +368,13 @@ function setupEditDrag(id) {
   const frame = $('game-frame');
   const move = e => {
     if (dragId !== e.pointerId) return;
-    const r = frame.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const xPct = clamp((e.clientX - r.left) / r.width * 100, 4, 96);
+    // Posición local dentro del marco (con el giro CSS, convertida).
+    const l = screenToLocal(e.clientX, e.clientY, frame);
+    if (!frame.clientWidth || !frame.clientHeight) return;
+    const xPct = clamp(l.x / frame.clientWidth * 100, 4, 96);
     // Reserva ~70px arriba para no tapar el HUD.
-    const yMin = clamp(70 / r.height * 100, 12, 30);
-    const yPct = clamp((e.clientY - r.top) / r.height * 100, yMin, 96);
+    const yMin = clamp(70 / frame.clientHeight * 100, 12, 30);
+    const yPct = clamp(l.y / frame.clientHeight * 100, yMin, 96);
     btnLayout[id].xPct = Math.round(xPct * 10) / 10;
     btnLayout[id].yPct = Math.round(yPct * 10) / 10;
     applyBtnLayout();
@@ -378,8 +426,10 @@ function setupJoystick() {
   const move = e => {
     if (joyActiveId !== e.pointerId) return;
     const c = center();
-    let dx = (e.clientX - c.x) / c.radius;
-    let dy = (e.clientY - c.y) / c.radius;
+    // Deltas en pantalla → locales (con el giro CSS, derecha física
+    // de la pantalla girada = derecha del juego).
+    const d = screenDeltaToLocal((e.clientX - c.x) / c.radius, (e.clientY - c.y) / c.radius);
+    let dx = d.dx, dy = d.dy;
     const len = Math.hypot(dx, dy);
     if (len > 1) { dx /= len; dy /= len; }
     joyX = dx;
@@ -422,6 +472,12 @@ let tiltX = 0, tiltY = 0;        // inclinación -1..1 (horizontal / adelante-at
 let neutralGamma = null, neutralBeta = null; // postura de referencia al empezar el nivel
 let gyroCalibrated = false;
 
+// Giroscopio realmente en uso: con el giro CSS activo los ejes del
+// sensor ya no corresponden al juego, así que se usan los botones.
+// La preferencia guardada no cambia: el giro vuelve solo si el
+// bloqueo a paisaje llega a funcionar.
+function gyroActive() { return controlMode === 'gyro' && gyroAvailable && !isRotated(); }
+
 /* ---------- Apuntado del modo Kids (tocar el canvas) ---------- */
 function canvasTransform() {
   const cw = canvas.width, ch = canvas.height;
@@ -429,11 +485,13 @@ function canvasTransform() {
   return { scale, ox: Math.floor((cw - W * scale) / 2), oy: Math.floor((ch - H * scale) / 2) };
 }
 // Convierte un punto de la pantalla (cliente) a coordenadas del mundo.
+// Con el giro CSS activo, primero se pasa a coordenadas locales del
+// canvas con screenToLocal() (la matemática del giro está ahí).
 function worldFromClient(clientX, clientY) {
-  const r = canvas.getBoundingClientRect();
   const t = canvasTransform();
-  const bx = (clientX - r.left) * (canvas.width / Math.max(1, r.width));
-  const by = (clientY - r.top) * (canvas.height / Math.max(1, r.height));
+  const l = screenToLocal(clientX, clientY, canvas);
+  const bx = l.x * (canvas.width / Math.max(1, canvas.clientWidth));
+  const by = l.y * (canvas.height / Math.max(1, canvas.clientHeight));
   return { x: (bx - t.ox) / t.scale, y: (by - t.oy) / t.scale };
 }
 function setupKidsPointing() {
@@ -520,7 +578,7 @@ async function loadRemoteProgress() {
 
 /* ---------- Giroscopio ---------- */
 function applyControlMode() {
-  document.getElementById('game-shell').classList.toggle('gyro-mode', controlMode === 'gyro' && gyroAvailable);
+  document.getElementById('game-shell').classList.toggle('gyro-mode', gyroActive());
   const gyroBtn = $('setting-gyro-btn'), btnBtn = $('setting-buttons-btn');
   gyroBtn.classList.toggle('selected', controlMode === 'gyro');
   btnBtn.classList.toggle('selected', controlMode === 'buttons');
@@ -531,6 +589,10 @@ function applyControlMode() {
 function updateGyroStatus() {
   const el = $('gyro-status');
   if (!el) return;
+  if (gyroAvailable && isRotated()) {
+    el.textContent = 'Giro de pantalla activo: se usan los botones. El giroscopio vuelve cuando el bloqueo a paisaje funcione.';
+    return;
+  }
   el.textContent = gyroAvailable
     ? 'Giroscopio detectado ✓. Inclina el teléfono para moverte y flotar.'
     : 'Giroscopio no detectado en este teléfono: se usan los botones.';
@@ -540,7 +602,7 @@ function setControlMode(mode) {
   hasStoredChoice = true;
   try { localStorage.setItem('pou-control-mode', controlMode); } catch (e) {}
   applyControlMode();
-  if (controlMode === 'gyro' && gyroAvailable && state === 'playing') {
+  if (gyroActive() && state === 'playing') {
     showToast('Giroscopio activo: inclina el teléfono para moverte y flotar');
   }
 }
@@ -555,6 +617,9 @@ async function requestGyroPermission() {
 }
 function onDeviceOrientation(e) {
   if (e.gamma == null || e.beta == null) return;
+  // Con el giro CSS activo se ignoran los eventos: los ejes del sensor
+  // no corresponden al juego y la calibración quedaría viciada.
+  if (isRotated()) return;
   if (!gyroCalibrated) { neutralGamma = e.gamma; neutralBeta = e.beta; gyroCalibrated = true; }
   tiltX = clamp((e.gamma - neutralGamma) / 25, -1, 1);
   tiltY = clamp((e.beta - neutralBeta) / 25, -1, 1);
@@ -567,7 +632,7 @@ function onDeviceOrientation(e) {
 window.addEventListener('deviceorientation', onDeviceOrientation);
 function maybeShowGyroPopup() {
   // Solo al empezar a jugar, solo si hay giroscopio y el usuario aún no eligió.
-  if (!gyroAvailable || hasStoredChoice || gyroPromptShown) return;
+  if (!gyroAvailable || hasStoredChoice || gyroPromptShown || isRotated()) return;
   if (state !== 'playing' || gyroPopupOpen || settingsOpen) return;
   gyroPromptShown = true;
   gyroPopupOpen = true;
@@ -984,7 +1049,7 @@ function update(dt) {
   // luego joystick, y el giroscopio solo si no se usa nada más.
   let dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
   if (dirX === 0 && controlScheme === 'drag' && Math.abs(joyX) > 0.12) dirX = joyX;
-  if (dirX === 0 && controlMode === 'gyro' && gyroAvailable) {
+  if (dirX === 0 && gyroActive()) {
     dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
   }
   // --- Modo Kids por apuntado: el dedo manda sobre todo lo demás. ---
@@ -1021,7 +1086,7 @@ function update(dt) {
     // hacia atrás baja. Sin giroscopio, subida continua como en el original.
     // En adulto la subida base es más rápida (-120) para que el aire alcance.
     const riseBase = gameMode === 'adult' ? FLOAT_RISE_ADULT : FLOAT_RISE;
-    player.vy = (controlMode === 'gyro' && gyroAvailable)
+    player.vy = gyroActive()
       ? clamp(riseBase + tiltY * 180, -260, 220)
       : riseBase;                           // subida continua
     if (frame % 4 === 0) emitParticle();
@@ -1614,15 +1679,29 @@ window.addEventListener('keyup', e => {
 
 /* ---------- Arranque ---------- */
 function resize() {
-  const r = canvas.getBoundingClientRect();
+  // Primero el modo de orientación (el giro CSS cambia las medidas de
+  // layout) y luego el tamaño del canvas con esas medidas, no con
+  // getBoundingClientRect() (que con el giro devuelve ancho/alto
+  // intercambiados).
+  updateLandscapeMode();
+  lockLandscape();
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  canvas.width = Math.max(1, Math.round(r.width * dpr));
-  canvas.height = Math.max(1, Math.round(r.height * dpr));
-  updateRotateHint();
+  canvas.width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+  canvas.height = Math.max(1, Math.round(canvas.clientHeight * dpr));
   draw();
 }
 window.addEventListener('resize', resize);
-window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+window.addEventListener('orientationchange', () => { updateLandscapeMode(); lockLandscape(); setTimeout(resize, 200); });
+// Reintentar el bloqueo nativo en cada oportunidad: al cargar, en el
+// primer gesto, al volver a primer plano y al mostrar la página.
+// lockLandscape() es idempotente y con tope de 1 intento cada 1.5 s.
+document.addEventListener('DOMContentLoaded', lockLandscape);
+window.addEventListener('pointerdown', () => { if (!landscapeLocked) lockLandscape(); });
+window.addEventListener('keydown', () => { if (!landscapeLocked) lockLandscape(); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) { updateLandscapeMode(); lockLandscape(); }
+});
+window.addEventListener('pageshow', () => { updateLandscapeMode(); lockLandscape(); });
 
 loadProgress();
 loadBtnLayout();
@@ -1637,8 +1716,9 @@ setupKidsPointing();
 for (const d of BTN_DEFS) setupEditDrag(d.id);
 setupLevel(0);
 showTitle();
+lockLandscape(); // intentar el bloqueo nativo desde la carga
 resize();
-updateRotateHint();
+updateLandscapeMode();
 loadRemoteProgress().then(() => { updateBestLabels(); }).catch(() => {});
 
 /* Hooks para pruebas (no afectan al juego). */
@@ -1664,7 +1744,10 @@ window.POU_TEST = {
   setControlMode, maybeShowGyroPopup,
   simulateOrientation(gamma, beta) { onDeviceOrientation({ gamma, beta }); },
   // Orientación, esquema, joystick y botones (para pruebas)
-  lockLandscape, updateRotateHint,
+  lockLandscape, updateRotateHint, updateLandscapeMode, isRotated,
+  screenToLocal, screenDeltaToLocal,
+  get rotated() { return isRotated(); },
+  get lockAttempts() { return lockAttempts; },
   get landscapeLocked() { return landscapeLocked; },
   get landscapeLockTried() { return landscapeLockTried; },
   get controlScheme() { return controlScheme; },
