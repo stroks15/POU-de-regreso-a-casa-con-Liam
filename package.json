@@ -1,6 +1,6 @@
 {
   "name": "pou-de-regreso-a-casa-con-liam",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "private": true,
   "description": "Pou de regreso a casa con Liam - juego HTML5 Canvas y Capacitor para Android",
   "scripts": {
