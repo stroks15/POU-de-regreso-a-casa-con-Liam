@@ -43,7 +43,7 @@
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
       <div id="logo-fallback" class="logo hidden">POU <span>BACK HOME</span></div>
-      <div class="version">v1.1.4</div>
+      <div class="version">v1.1.5</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
@@ -91,9 +91,14 @@
     <!-- Fin de nivel -->
     <div id="complete-screen" class="overlay hidden">
       <h2 class="complete-title">LEVEL COPLETE</h2>
-      <div id="stars" class="stars">★★★</div>
-      <p class="score-line">LEVEL SCORE <b id="level-score">0</b></p>
-      <p class="score-line">TOTAL SCORE <b id="complete-total-score">0</b></p>
+      <div class="complete-main">
+        <canvas id="complete-pou" width="220" height="220" aria-hidden="true"></canvas>
+        <div class="complete-info">
+          <div id="stars" class="stars">★★★</div>
+          <p class="score-line">LEVEL SCORE <b id="level-score">0</b></p>
+          <p class="score-line">TOTAL SCORE <b id="complete-total-score">0</b></p>
+        </div>
+      </div>
       <div class="complete-buttons">
         <button id="complete-levels-btn" class="btn-green" aria-label="Niveles">▦</button>
         <button id="complete-retry-btn" class="btn-green" aria-label="Repetir">↻</button>

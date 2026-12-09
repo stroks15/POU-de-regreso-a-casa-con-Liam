@@ -44,6 +44,19 @@
    madera y plataformas como colinas verdes redondeadas. En Kids solo
    cambia la animación (squash & stretch, inclinación, parpadeo y
    celebración al llegar a casa); sus niveles no se tocan.
+   Estilo del video original (modos normal y adulto): muros de borde
+   marrones con textura de piedra que enmarcan el nivel, casita de
+   perro de madera en vez de casa grande (su posición varía: derecha,
+   izquierda o arriba al centro flotando), cajas de madera con tablón
+   diagonal y esquinas metálicas, plataformas móviles como barras
+   amarillas/azules, pinchos crema sobre franja verde, botón naranja,
+   rocas grises empujables que pesan, enemigo naranja con pinchos que
+   patrulla, ventiladores azules que soplan hacia arriba, rueda de
+   madera giratoria y estrellas marrones con pinchos. Niveles 3-24
+   rediseñados a mano siguiendo el video (fosos con pinchos, cajas
+   apiladas o colgando, elevadores, casita en posiciones variadas).
+   Música: loop alegre tipo chiptune con melodía, bajo y percusión,
+   más efectos de sonido (salto, estrella, checkpoint, botón, globo).
    Logo: www/logo.webp (imagen de Liam + Pou) en título y modo. */
 (() => {
 'use strict';
@@ -85,6 +98,10 @@ const AIR_MAX = 4;               // segundos de flotación continua en modo adul
 const SPRING_VY = -950;          // impulso hacia arriba al tocar un resorte
 const STAR_BONUS = 150;          // puntos por cada estrella coleccionable
 const STAR_COUNT = 3;            // estrellas coleccionables por nivel (normal y adulto)
+const WALL = 24;                 // grosor de los muros de borde del nivel (estilo original)
+const FAN_LIFT = -320;           // impulso vertical del ventilador azul
+const FAN_RANGE = 200;           // altura de la columna de aire del ventilador
+const ENEMY_W = 44, ENEMY_H = 40; // tamaño del enemigo naranja con pinchos
 
 /* ---------- Estado ---------- */
 const canvas = $('game');
@@ -693,6 +710,15 @@ function closeSettings() {
    techos bajos [x,y,w,h] (túnel: hueco libre 56px, cabe Pou normal
    de 52px pero no el globo de 68px), pinchos {x,y,w,h},
    botón pesado {x,y,w,h} y compuerta {x,y,w,h,open} en la puerta.
+   La casa es una CASITA DE PERRO de madera (estilo video original):
+   paredes beige de 90px de ancho, tejado triangular marrón y puerta
+   en arco de 30x42; la puerta es la zona que completa el nivel.
+   Objetos del video (solo normal y adulto): rocas {x,y,r} (redondas,
+   empujables, pesan y presionan el botón), enemigos {x,y,w,h,baseX,
+   range,speed} (erizo naranja que patrulla), ventiladores {x,y,w,h}
+   (soplan hacia arriba), ruedas {cx,cy,r,len,angle,speed} (tablón
+   de madera que gira alrededor de su centro) y estrellas con
+   pinchos {x,y,r,color} (peligro estático, como un pincho).
    Estilo Red Ball 4 (modos normal y adulto): rampas {x,y,w,h,dir}
    (colinas verdes con pendiente; dir=1 sube hacia la derecha),
    resortes {x,y,w,h} (impulsan hacia arriba), estrellas
@@ -705,7 +731,7 @@ function closeSettings() {
    Kids el mundo es limpio (sin peligros ni bloqueos) y solo cambia
    la animación. En adulto hay más: túneles desde el nivel 2,
    pinchos desde el nivel 3 (y un pincho extra en el suelo).
-   La puerta se deriva de la casa: rect de 44x66 sobre la plataforma. */
+   La puerta se deriva de la casita: rect de 30x42 sobre la plataforma. */
 function buildLevel(n, mode) {
   const kids = mode === 'kids';
   const adult = mode === 'adult';
@@ -726,6 +752,7 @@ function buildLevel(n, mode) {
       stars: kids ? [] : [{ x: 700, y: 400, taken: false }],
       checkpoints: [],
       wood: [],
+      rocks: [], enemies: [], fans: [], wheels: [], hazardStars: [], planks: [],
       house: { x: 710, platY: 470 },
       hint: 'Arrow key to move and jump · Press Z to transform, floating on sky · Back home to complete!',
     };
@@ -745,157 +772,438 @@ function buildLevel(n, mode) {
       stars: kids ? [] : [{ x: 400, y: 340, taken: false }],
       checkpoints: [],
       wood: [],
+      rocks: [], enemies: [], fans: [], wheels: [], hazardStars: [], planks: [],
       house: { x: 770, platY: 420 },
       hint: '',
     };
   }
-  // Niveles 3-24: diseños propios, dificultad creciente.
-  const rnd = mulberry32(n * 7919 + 13);
-  const plats = [ground];
-  const boxes = [];
-  const moving = [];
-  const houseY = 300 + Math.floor(rnd() * 4) * 40;      // 300..420
-  const houseX = 700 + Math.floor(rnd() * 3) * 60;      // 700..820
-  const houseW = 260;
-  plats.push([houseX - houseW / 2, houseY, houseW, 44]);
-  // Escalera de plataformas desde la izquierda hasta la casa.
-  const steps = 2 + Math.min(4, Math.floor((n - 1) / 3));
-  const stepRects = [];              // escalones, para rampas, estrellas y checkpoints
-  let px = 90, py = GROUND_Y - 110;
-  for (let i = 0; i < steps; i++) {
-    const w = 110 + Math.floor(rnd() * 50);
-    py -= 60 + Math.floor(rnd() * 55);                    // subida por escalón
-    px += 120 + Math.floor(rnd() * 90);                   // hueco creciente
-    if (px + w > houseX - houseW / 2 - 30) break;
-    if (py < 240) py = 240;
-    const step = [px, py, w, 20];
-    plats.push(step);
-    stepRects.push(step);
-    // Caja sobre algunas plataformas o en el suelo, como obstáculo/plataforma baja.
-    if (n >= 4 && rnd() < 0.55) boxes.push({ x: px + 10 + Math.floor(rnd() * 40), y: py - 40, w: 40, h: 40 });
+  // Niveles 3-24 rediseñados a mano siguiendo el video original
+  // (ref-video/CATALOGO-VIDEO.md): bloques de tierra, plataformas
+  // flotantes con hierba, cajas apiladas o colgando, elevadores,
+  // fosos con pinchos y casita en posiciones variadas (derecha,
+  // izquierda o arriba al centro flotando). Los elementos de la
+  // v1.1.4 (rampas, resortes, estrellas, checkpoints, móviles) se
+  // reparten con dificultad creciente; los objetos nuevos del video
+  // (roca, enemigo, ventilador, rueda, estrella con pinchos) van
+  // solo en normal y adulto. En Kids el mundo queda limpio.
+  return handLevel(n, kids, adult);
+}
+/* Tabla de niveles 3-24 hechos a mano (aproximados al video, no copias
+   píxel a píxel). Coordenadas en el mundo 960x720, suelo en y=640.
+   Campos: spawn, plats [x,y,w,h] (los tramos de suelo son plataformas
+   con y=640; un foso es un hueco entre dos tramos con su piso a y=700),
+   boxes {x,y,w,h,hanging?}, moving {x,y,w,h,baseY,amp,speed} vertical
+   o {axis:'x',baseX,ampX} horizontal (color: 'yellow'|'blue'|'orange'),
+   ceilings [x,y,w,h] (túnel bajo o pilar desde arriba), spikes,
+   button {x,y} (la compuerta se deriva de la puerta), slopes,
+   springs, stars, checkpoints, rocks {x,y,r} (centro y radio),
+   enemies {x,y,w,h,baseX,range,speed}, fans {x,y,w,h},
+   wheels {cx,cy,r,len,angle,speed}, hazardStars {x,y,r,color},
+   planks [{x,y,w,h}] (tablones decorativos con tornillos),
+   house {x, platY}, tunnel (true = túnel bajo en x=150).
+   Los campos que faltan se rellenan con los valores por defecto de
+   handLevel (rampas, resortes, estrellas y checkpoints). */
+const HAND_LEVELS = {
+  3: {
+    plats: [[0, 640, 960, 80], [560, 470, 300, 44], [300, 520, 140, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    house: { x: 710, platY: 470 },
+    tunnel: true,
+  },
+  4: {
+    plats: [[0, 640, 300, 80], [560, 640, 400, 80], [300, 700, 260, 20],
+      [420, 380, 200, 44], [180, 520, 140, 20], [640, 520, 140, 20]],
+    boxes: [{ x: 380, y: 656, w: 44, h: 44 }, { x: 380, y: 612, w: 44, h: 44 }],
+    spikes: [{ x: 470, y: 684, w: 60, h: 16 }],
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 520, platY: 380 },
+    tunnel: true,
+  },
+  5: {
+    plats: [[0, 640, 960, 80], [640, 420, 260, 44], [200, 540, 130, 20], [400, 460, 130, 20]],
+    boxes: [{ x: 300, y: 596, w: 44, h: 44 }],
+    moving: [{ x: 520, y: 380, w: 120, h: 18, baseY: 380, amp: 40, speed: 1.0 }],
+    spikes: [{ x: 560, y: 624, w: 44, h: 16 }],
+    house: { x: 770, platY: 420 },
+  },
+  6: {
+    plats: [[0, 640, 340, 80], [620, 640, 340, 80], [340, 700, 280, 20],
+      [660, 420, 260, 44], [440, 540, 120, 20]],
+    moving: [{ x: 560, y: 430, w: 120, h: 18, baseY: 430, amp: 50, speed: 0.9 }],
+    spikes: [{ x: 380, y: 684, w: 200, h: 16 }],
+    button: { x: 700, y: 632 },
+    slopes: [{ x: 820, y: 600, w: 60, h: 40, dir: 1 }, { x: 880, y: 600, w: 60, h: 40, dir: -1 }],
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  7: {
+    plats: [[0, 640, 300, 80], [640, 640, 320, 80], [300, 700, 340, 20],
+      [620, 470, 300, 44], [380, 540, 140, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    moving: [{ x: 560, y: 380, w: 120, h: 18, baseY: 380, amp: 45, speed: 0.9 }],
+    spikes: [{ x: 340, y: 684, w: 260, h: 16 }],
+    button: { x: 660, y: 462 },
+    planks: [{ x: 330, y: 330, w: 26, h: 180 }, { x: 590, y: 330, w: 26, h: 180 }],
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 770, platY: 470 },
+    tunnel: true,
+  },
+  8: {
+    plats: [[0, 640, 960, 80], [660, 420, 260, 44], [300, 520, 160, 20], [520, 560, 40, 80]],
+    boxes: [{ x: 518, y: 516, w: 44, h: 44 }],
+    moving: [{ x: 560, y: 400, w: 120, h: 18, baseY: 400, amp: 40, speed: 1.0, color: 'blue' }],
+    spikes: [{ x: 600, y: 624, w: 44, h: 16 }],
+    button: { x: 470, y: 632 },
+    rocks: [{ x: 360, y: 492, r: 28 }],
+    checkpoints: [
+      { x: 430, y: 592, w: 24, h: 48, baseY: 640, active: false },
+      { x: 420, y: 472, w: 24, h: 48, baseY: 520, active: false },
+    ],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  9: {
+    plats: [[0, 640, 960, 80], [640, 400, 260, 44], [180, 540, 130, 20], [380, 470, 130, 20], [560, 340, 120, 20]],
+    boxes: [{ x: 300, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }],
+    moving: [
+      { x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 70, speed: 0.8 },
+      { x: 620, y: 300, w: 120, h: 18, baseY: 300, amp: 40, speed: 1.0 },
+    ],
+    spikes: [{ x: 560, y: 624, w: 44, h: 16 }],
+    button: { x: 620, y: 632 },
+    house: { x: 770, platY: 400 },
+  },
+  10: {
+    plats: [[0, 640, 960, 80], [660, 420, 260, 44], [200, 540, 140, 20], [420, 470, 140, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    moving: [{ x: 560, y: 330, w: 120, h: 18, baseY: 330, amp: 40, speed: 1.0 }],
+    spikes: [{ x: 600, y: 624, w: 44, h: 16 }],
+    button: { x: 680, y: 632 },
+    fans: [{ x: 300, y: 584, w: 56, h: 56 }, { x: 520, y: 414, w: 56, h: 56 }],
+    house: { x: 790, platY: 420 },
+  },
+  11: {
+    plats: [[0, 640, 960, 80], [660, 420, 260, 44], [300, 540, 130, 20], [480, 460, 130, 20]],
+    boxes: [{ x: 120, y: 596, w: 44, h: 44 }, { x: 120, y: 552, w: 44, h: 44 }],
+    moving: [{ x: 350, y: 380, w: 120, h: 18, axis: 'x', baseX: 350, ampX: 60, speed: 0.8 }],
+    planks: [{ x: 600, y: 300, w: 26, h: 180 }],
+    spikes: [{ x: 560, y: 624, w: 44, h: 16 }],
+    button: { x: 620, y: 632 },
+    springs: [{ x: 210, y: 624, w: 44, h: 16, anim: 0 }],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  12: {
+    spawn: { x: 850, y: 580 },
+    plats: [[0, 640, 960, 80], [60, 420, 260, 44], [380, 540, 130, 20], [560, 470, 130, 20]],
+    boxes: [{ x: 620, y: 596, w: 44, h: 44 }],
+    moving: [
+      { x: 330, y: 400, w: 120, h: 18, baseY: 400, amp: 45, speed: 0.9 },
+      { x: 700, y: 330, w: 120, h: 18, baseY: 330, amp: 40, speed: 1.0, color: 'blue' },
+    ],
+    enemies: [{ x: 450, y: 600, w: 44, h: 40, baseX: 450, range: 120, speed: 0.9 }],
+    spikes: [{ x: 700, y: 624, w: 44, h: 16 }],
+    button: { x: 780, y: 632 },
+    springs: [{ x: 880, y: 624, w: 44, h: 16, anim: 0 }],
+    house: { x: 170, platY: 420 },
+    tunnel: true,
+  },
+  13: {
+    plats: [[0, 640, 960, 80], [300, 540, 200, 100], [660, 540, 260, 44], [120, 520, 130, 20]],
+    boxes: [{ x: 340, y: 496, w: 44, h: 44 }, { x: 390, y: 496, w: 44, h: 44 }],
+    moving: [{ x: 520, y: 380, w: 120, h: 18, baseY: 380, amp: 50, speed: 0.9, color: 'blue' }],
+    ceilings: [[700, 0, 44, 160]],
+    spikes: [{ x: 560, y: 624, w: 44, h: 16 }],
+    button: { x: 600, y: 632 },
+    slopes: [],
+    springs: [{ x: 95, y: 624, w: 44, h: 16, anim: 0 }],
+    checkpoints: [
+      { x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false },
+      { x: 185, y: 472, w: 24, h: 48, baseY: 520, active: false },
+    ],
+    house: { x: 790, platY: 540 },
+    tunnel: true,
+  },
+  14: {
+    plats: [[0, 640, 320, 80], [600, 640, 360, 80], [320, 700, 280, 20],
+      [660, 420, 260, 44], [420, 540, 120, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    moving: [{ x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 70, speed: 0.8, color: 'blue' }],
+    hazardStars: [{ x: 520, y: 600, r: 20, color: 'brown' }, { x: 620, y: 600, r: 20, color: 'brown' }],
+    spikes: [{ x: 340, y: 684, w: 240, h: 16 }],
+    button: { x: 760, y: 632 },
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  15: {
+    plats: [[0, 640, 960, 80], [660, 420, 260, 44], [200, 540, 130, 20], [400, 470, 130, 20]],
+    boxes: [{ x: 300, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }],
+    moving: [
+      { x: 560, y: 330, w: 120, h: 18, baseY: 330, amp: 40, speed: 1.0, color: 'blue' },
+      { x: 250, y: 380, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8, color: 'orange' },
+    ],
+    enemies: [{ x: 500, y: 600, w: 44, h: 40, baseX: 500, range: 100, speed: 1.1 }],
+    spikes: [{ x: 620, y: 624, w: 44, h: 16 }],
+    button: { x: 760, y: 632 },
+    checkpoints: [
+      { x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false },
+      { x: 265, y: 492, w: 24, h: 48, baseY: 540, active: false },
+    ],
+    house: { x: 790, platY: 420 },
+  },
+  16: {
+    plats: [[0, 640, 960, 80], [660, 420, 260, 44], [200, 540, 140, 20], [420, 470, 140, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 470, y: 426, w: 44, h: 44 }],
+    moving: [{ x: 350, y: 360, w: 120, h: 18, axis: 'x', baseX: 350, ampX: 60, speed: 0.8, color: 'orange' }],
+    fans: [{ x: 300, y: 584, w: 56, h: 56 }, { x: 520, y: 414, w: 56, h: 56 }],
+    spikes: [{ x: 600, y: 624, w: 44, h: 16 }],
+    button: { x: 760, y: 632 },
+    house: { x: 790, platY: 420 },
+  },
+  17: {
+    plats: [[0, 640, 960, 80], [680, 460, 260, 44], [200, 540, 130, 20], [420, 470, 130, 20]],
+    boxes: [{ x: 450, y: 426, w: 44, h: 44 }],
+    moving: [{ x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 70, speed: 0.8 }],
+    spikes: [{ x: 700, y: 624, w: 110, h: 16 }],
+    button: { x: 620, y: 632 },
+    house: { x: 810, platY: 460 },
+  },
+  18: {
+    plats: [[0, 640, 300, 80], [620, 640, 340, 80], [300, 700, 320, 20],
+      [660, 420, 260, 44], [420, 540, 120, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 700, y: 596, w: 44, h: 44 }],
+    moving: [
+      { x: 200, y: 380, w: 120, h: 18, axis: 'x', baseX: 200, ampX: 60, speed: 0.8 },
+      { x: 500, y: 330, w: 120, h: 18, axis: 'x', baseX: 500, ampX: 60, speed: 0.8, color: 'blue' },
+      { x: 650, y: 300, w: 120, h: 18, axis: 'x', baseX: 650, ampX: 50, speed: 0.7, color: 'orange' },
+    ],
+    ceilings: [[380, 0, 44, 140], [760, 0, 44, 120]],
+    spikes: [{ x: 340, y: 684, w: 240, h: 16 }],
+    button: { x: 800, y: 632 },
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  19: {
+    plats: [[0, 640, 320, 80], [620, 640, 340, 80], [320, 700, 300, 20], [660, 420, 260, 44]],
+    boxes: [{ x: 380, y: 656, w: 44, h: 44 }],
+    moving: [
+      { x: 420, y: 520, w: 120, h: 18, baseY: 520, amp: 60, speed: 0.9 },
+      { x: 250, y: 380, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8, color: 'blue' },
+    ],
+    spikes: [{ x: 500, y: 684, w: 100, h: 16 }],
+    button: { x: 700, y: 632 },
+    stars: [
+      { x: 480, y: 440, taken: false },
+      { x: 105, y: 324, taken: false },
+      { x: 680, y: 350, taken: false },
+    ],
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  20: {
+    plats: [[0, 640, 300, 80], [660, 640, 300, 80], [300, 700, 180, 20], [480, 700, 180, 20],
+      [200, 540, 130, 20], [640, 540, 130, 20], [400, 300, 160, 44]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    moving: [
+      { x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 60, speed: 0.8, color: 'orange' },
+      { x: 560, y: 380, w: 120, h: 18, axis: 'x', baseX: 560, ampX: 60, speed: 0.8, color: 'orange' },
+    ],
+    hazardStars: [{ x: 480, y: 600, r: 20, color: 'brown' }],
+    spikes: [{ x: 320, y: 684, w: 140, h: 16 }, { x: 500, y: 684, w: 140, h: 16 }],
+    button: { x: 820, y: 632 },
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 480, platY: 300 },
+  },
+  21: {
+    plats: [[0, 640, 960, 80], [400, 300, 160, 44], [200, 540, 130, 20], [640, 540, 130, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    wheels: [{ cx: 480, cy: 520, r: 75, len: 150, angle: 0, speed: 0.5 }],
+    enemies: [{ x: 650, y: 600, w: 44, h: 40, baseX: 650, range: 120, speed: 1.1 }],
+    spikes: [{ x: 300, y: 624, w: 80, h: 16 }],
+    button: { x: 820, y: 632 },
+    house: { x: 480, platY: 300 },
+  },
+  22: {
+    plats: [[0, 640, 300, 80], [620, 640, 340, 80], [300, 700, 320, 20],
+      [660, 420, 260, 44], [420, 540, 120, 20]],
+    boxes: [
+      { x: 380, y: 200, w: 44, h: 44, hanging: true },
+      { x: 520, y: 200, w: 44, h: 44, hanging: true },
+    ],
+    moving: [{ x: 250, y: 380, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8, color: 'orange' }],
+    hazardStars: [{ x: 600, y: 600, r: 22, color: 'white' }],
+    rocks: [{ x: 460, y: 672, r: 28 }],
+    spikes: [{ x: 340, y: 684, w: 80, h: 16 }],
+    button: { x: 760, y: 632 },
+    checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
+    house: { x: 790, platY: 420 },
+    tunnel: true,
+  },
+  23: {
+    plats: [[0, 640, 960, 80], [660, 400, 260, 44], [180, 540, 130, 20], [380, 470, 130, 20], [560, 340, 120, 20]],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }],
+    moving: [{ x: 560, y: 300, w: 120, h: 18, baseY: 300, amp: 40, speed: 1.0 }],
+    fans: [{ x: 300, y: 584, w: 56, h: 56 }],
+    enemies: [{ x: 500, y: 600, w: 44, h: 40, baseX: 500, range: 100, speed: 1.2 }],
+    wheels: [{ cx: 700, cy: 520, r: 60, len: 120, angle: 0, speed: 0.6 }],
+    spikes: [{ x: 620, y: 624, w: 44, h: 16 }],
+    button: { x: 820, y: 632 },
+    checkpoints: [
+      { x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false },
+      { x: 245, y: 492, w: 24, h: 48, baseY: 540, active: false },
+    ],
+    house: { x: 790, platY: 400 },
+  },
+  24: {
+    spawn: { x: 850, y: 580 },
+    plats: [[0, 640, 300, 80], [560, 640, 400, 80], [300, 700, 260, 20],
+      [60, 420, 260, 44], [380, 540, 120, 20], [640, 520, 130, 20]],
+    boxes: [{ x: 700, y: 596, w: 44, h: 44 }],
+    moving: [
+      { x: 500, y: 380, w: 120, h: 18, axis: 'x', baseX: 500, ampX: 60, speed: 0.8, color: 'orange' },
+      { x: 250, y: 300, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8 },
+    ],
+    fans: [{ x: 100, y: 584, w: 56, h: 56 }],
+    spikes: [{ x: 400, y: 524, w: 80, h: 16 }, { x: 320, y: 684, w: 220, h: 16 }],
+    button: { x: 800, y: 632 },
+    springs: [{ x: 880, y: 624, w: 44, h: 16, anim: 0 }],
+    checkpoints: [
+      { x: 700, y: 592, w: 24, h: 48, baseY: 640, active: false },
+      { x: 690, y: 472, w: 24, h: 48, baseY: 520, active: false },
+    ],
+    house: { x: 170, platY: 420 },
+    tunnel: true,
+  },
+};
+/* Construye un nivel hecho a mano a partir de HAND_LEVELS, rellenando
+   los elementos de la v1.1.4 (rampas, resortes, estrellas y
+   checkpoints) cuando la tabla no los fija, y quitando los peligros
+   en modo Kids (mundo limpio). */
+function handLevel(n, kids, adult) {
+  const spec = HAND_LEVELS[n];
+  const house = spec.house;
+  const plats = spec.plats.map(p => p.slice());
+  // Escalones flotantes (sin el suelo y sin la plataforma de la casa),
+  // ordenados por x: sirven para rampas, estrellas y checkpoints.
+  const steps = plats.filter(p => p[1] !== GROUND_Y &&
+    !(p[0] <= house.x && house.x <= p[0] + p[2] && p[1] === house.platY))
+    .sort((a, b) => a[0] - b[0]);
+  const groundAt = (x0, x1) => plats.some(p => p[1] === GROUND_Y && p[0] <= x0 && p[0] + p[2] >= x1);
+  const boxes = (spec.boxes || []).map(b => ({ ...b }));
+  const moving = (spec.moving || []).map(m => ({
+    ...m,
+    color: m.color || (m.axis === 'x' ? 'blue' : 'yellow'),
+  }));
+  const ceilings = (spec.ceilings || []).map(c => c.slice());
+  // Túnel bajo (normal y adulto): losa a y=540 sobre el suelo (hueco
+  // libre 56px). Pou normal (52px) pasa andando; el globo no cabe.
+  if (!kids && spec.tunnel) ceilings.push([150, 540, 150, 44]);
+  // Pinchos (normal desde el nivel 4; adulto desde el 3 y con un
+  // pincho extra en el suelo).
+  let spikes = kids ? [] : (spec.spikes || []).map(s => ({ ...s }));
+  if (adult && !kids && n >= 3 && groundAt(200, 244)) {
+    spikes.push({ x: 200, y: GROUND_Y - 16, w: 44, h: 16 });
   }
-  // Caja en el suelo: en Kids se queda donde estaba (mundo sin tocar);
-  // en normal/adulto se mueve a la derecha para dejar libre la colina.
-  if (n >= 4 && rnd() < 0.7) {
-    boxes.push(kids
-      ? { x: 330 + Math.floor(rnd() * 80), y: GROUND_Y - 44, w: 44, h: 44 }
-      : { x: 590 + Math.floor(rnd() * 40), y: GROUND_Y - 44, w: 44, h: 44 });
-  }
-  // Plataformas móviles (suben y bajan) a partir del nivel 6.
-  if (n >= 6) {
-    const count = 1 + Math.min(2, Math.floor((n - 6) / 5));
-    for (let i = 0; i < count; i++) {
-      const my = 300 + Math.floor(rnd() * 180);
-      moving.push({
-        x: 180 + Math.floor(rnd() * 480), y: my, w: 120, h: 18,
-        baseY: my, amp: 35 + Math.floor(rnd() * 35), speed: 0.9 + rnd() * 0.9,
-      });
-    }
-  }
-  // Plataformas móviles horizontales (normal y adulto, desde el nivel 5):
-  // van de lado a lado y arrastran a Pou si está encima.
-  if (!kids && n >= 5) {
-    const hCount = n >= 12 ? 2 : 1;
-    for (let i = 0; i < hCount; i++) {
-      const baseX = 220 + Math.floor(rnd() * 220) + i * 180;
-      const my = i === 0 ? 460 + Math.floor(rnd() * 60) : 280 + Math.floor(rnd() * 40);
-      moving.push({
-        x: baseX, y: my, w: 120, h: 18, axis: 'x',
-        baseX, ampX: 60 + Math.floor(rnd() * 40), speed: 0.7 + rnd() * 0.6,
-      });
-    }
-  }
-  // Túnel bajo (normal desde el nivel 3, adulto desde el 2): losa a
-  // y=540 sobre el suelo (hueco libre 640-584=56px). Pou normal
-  // (52px) pasa andando; el globo (68px en normal, 76px en adulto)
-  // no cabe y debe volar por encima de la losa.
-  const ceilings = (!kids && n >= (adult ? 2 : 3)) ? [[150, 540, 150, 44]] : [];
-  // Pinchos en el suelo (normal desde el nivel 4; adulto desde el 3
-  // y con un pincho extra): se pueden saltar por encima o pasar en
-  // forma normal (que solo reaparece). El pincho extra de adulto va
-  // antes de la colina, para no quedar enterrado en ella.
-  const spikes = (!kids && n >= (adult ? 3 : 4))
-    ? [{ x: 520 + Math.floor(rnd() * 60), y: GROUND_Y - 16, w: 44, h: 16 }]
-        .concat(adult ? [{ x: 200 + Math.floor(rnd() * 30), y: GROUND_Y - 16, w: 44, h: 16 }] : [])
-    : [];
-  // Botón pesado + compuerta en la puerta (normal y adulto, desde
-  // el 6): el botón está en el suelo del camino; la compuerta tapa
-  // pesa: no lo activa. La compuerta queda abierta una vez activada.
-  const door = { x: houseX - 22, y: houseY - 66, w: 44, h: 66 };
-  const button = (!kids && n >= 6)
-    ? { x: 470 + Math.floor(rnd() * 60), y: GROUND_Y - 8, w: 56, h: 8, pressed: false }
-    : null;
-  const gate = (!kids && n >= 6)
-    ? { x: door.x - 6, y: door.y, w: 56, h: 66, open: false }
-    : null;
+  // Botón pesado + compuerta en la puerta (normal y adulto): la
+  // compuerta se deriva de la puerta de la casita y queda abierta
+  // una vez activada.
+  const door = doorRect({ house });
+  const button = (!kids && spec.button)
+    ? { x: spec.button.x, y: spec.button.y, w: 56, h: 8, pressed: false } : null;
+  const gate = button
+    ? { x: door.x - 6, y: door.y, w: door.w + 12, h: door.h, open: false } : null;
   // ---- Elementos estilo Red Ball 4 (solo normal y adulto) ----
-  // En Kids el mundo se queda limpio: sin rampas, resortes, estrellas
-  // ni checkpoints (solo cambia la animación).
-  const slopes = [];
-  const springs = [];
-  const stars = [];
-  const checkpoints = [];
-  const wood = [];
+  let slopes = [], springs = [], stars = [], checkpoints = [], wood = [];
   if (!kids) {
-    // Colina en el suelo: dos rampas que forman un bache redondeado
-    // (sube hacia la derecha y baja hacia la izquierda). Está después
-    // del túnel (para que la cabeza de Pou no choque con la losa al
-    // subir) y antes del checkpoint y del botón.
-    slopes.push(
-      { x: 310, y: GROUND_Y - 40, w: 55, h: 40, dir: 1 },
-      { x: 365, y: GROUND_Y - 40, w: 55, h: 40, dir: -1 },
-    );
-    // Rampa entre escalones: une el final de un escalón con el
-    // siguiente, para subir caminando sin saltar el hueco.
-    const rampBetween = (a, b) => {
-      if (!a || !b) return;
-      const x = a[0] + a[2], w = b[0] - x, y = b[1], h = a[1] - b[1];
-      if (w >= 50 && h > 10) slopes.push({ x, y, w, h, dir: 1 });
-    };
-    rampBetween(stepRects[0], stepRects[1]);
-    if (n >= 8) rampBetween(stepRects[1], stepRects[2]);
+    if (spec.slopes) { slopes = spec.slopes.map(s => ({ ...s })); }
+    else {
+      // Colina en el suelo (dos rampas que forman un bache), solo si
+      // el suelo está completo en esa zona (no hay foso).
+      if (groundAt(310, 420)) {
+        slopes.push(
+          { x: 310, y: GROUND_Y - 40, w: 55, h: 40, dir: 1 },
+          { x: 365, y: GROUND_Y - 40, w: 55, h: 40, dir: -1 },
+        );
+      }
+      // Rampa entre escalones: une el final de un escalón con el
+      // siguiente, para subir caminando sin saltar el hueco.
+      const rampBetween = (a, b) => {
+        if (!a || !b) return;
+        const x = a[0] + a[2], w = b[0] - x, y = b[1], h = a[1] - b[1];
+        if (w >= 50 && h > 10) slopes.push({ x, y, w, h, dir: 1 });
+      };
+      rampBetween(steps[0], steps[1]);
+      if (n >= 8) rampBetween(steps[1], steps[2]);
+    }
     // Puente de madera: el escalón más largo se dibuja como tablones.
-    if (stepRects.length) {
-      let longest = stepRects[0];
-      for (const s of stepRects) if (s[2] > longest[2]) longest = s;
+    if (spec.wood) { wood = spec.wood.map(w => w.slice()); }
+    else if (steps.length) {
+      let longest = steps[0];
+      for (const s of steps) if (s[2] > longest[2]) longest = s;
       wood.push(longest);
     }
-    // Resorte en el suelo (desde el nivel 4), a la izquierda del túnel
-    // para que el salto no choque con la losa; desde el nivel 9, otro
-    // sobre el escalón más alto que no tenga caja encima.
-    springs.push({ x: 95, y: GROUND_Y - 16, w: 44, h: 16, anim: 0 });
-    if (n >= 9) {
-      const free = stepRects.filter(s =>
-        !boxes.some(b => b.y === s[1] - 40 && b.x + b.w > s[0] && b.x < s[0] + s[2]));
-      const top = free.length ? free[free.length - 1] : null;
-      if (top) springs.push({ x: top[0] + top[2] / 2 - 22, y: top[1] - 16, w: 44, h: 16, anim: 0 });
+    if (spec.springs) { springs = spec.springs.map(s => ({ ...s })); }
+    else {
+      // Resorte en el suelo, a la izquierda; desde el nivel 9, otro
+      // sobre el escalón más alto que no tenga caja encima.
+      if (groundAt(95, 139)) springs.push({ x: 95, y: GROUND_Y - 16, w: 44, h: 16, anim: 0 });
+      if (n >= 9) {
+        const free = steps.filter(s =>
+          !boxes.some(b => b.y === s[1] - 40 && b.x + b.w > s[0] && b.x < s[0] + s[2]));
+        const top = free.length ? free[free.length - 1] : null;
+        if (top) springs.push({ x: top[0] + top[2] / 2 - 22, y: top[1] - 16, w: 44, h: 16, anim: 0 });
+      }
     }
-    // 3 estrellas: sobre el primer escalón, sobre el resorte (o sobre
-    // la colina en el nivel 3, que aún no tiene resorte) y sobre la
-    // plataforma de la casa, junto a su borde izquierdo.
-    const s0 = stepRects[0];
-    if (s0) stars.push({ x: s0[0] + s0[2] / 2 - 12, y: s0[1] - 70, taken: false });
-    if (n >= 4) stars.push({ x: 105, y: GROUND_Y - 316, taken: false });
-    else stars.push({ x: 353, y: GROUND_Y - 100, taken: false });
-    stars.push({ x: houseX - houseW / 2 + 38, y: houseY - 70, taken: false });
-    // Puntos de control (banderas): uno en el suelo antes del botón y,
-    // desde el nivel 8, otro sobre el primer escalón.
-    checkpoints.push({ x: 430, y: GROUND_Y - 48, w: 24, h: 48, baseY: GROUND_Y, active: false });
-    if (n >= 8 && s0) {
-      checkpoints.push({ x: s0[0] + s0[2] / 2 - 12, y: s0[1] - 48, w: 24, h: 48, baseY: s0[1], active: false });
+    if (spec.stars) { stars = spec.stars.map(s => ({ ...s })); }
+    else {
+      // 3 estrellas: sobre el primer escalón, sobre el resorte y
+      // sobre la plataforma de la casa, junto a su borde izquierdo.
+      const s0 = steps[0];
+      if (s0) stars.push({ x: s0[0] + s0[2] / 2 - 12, y: s0[1] - 70, taken: false });
+      if (springs.length) stars.push({ x: springs[0].x + 10, y: springs[0].y - 300, taken: false });
+      stars.push({ x: house.x - 42, y: house.platY - 70, taken: false });
+    }
+    if (spec.checkpoints) { checkpoints = spec.checkpoints.map(c => ({ ...c })); }
+    else {
+      // Punto de control en el suelo antes del botón y, desde el
+      // nivel 8, otro sobre el primer escalón.
+      if (groundAt(430, 454)) {
+        checkpoints.push({ x: 430, y: GROUND_Y - 48, w: 24, h: 48, baseY: GROUND_Y, active: false });
+      }
+      if (n >= 8 && steps[0]) {
+        checkpoints.push({ x: steps[0][0] + steps[0][2] / 2 - 12, y: steps[0][1] - 48, w: 24, h: 48, baseY: steps[0][1], active: false });
+      }
     }
   }
+  // ---- Objetos nuevos del video (solo normal y adulto) ----
+  const rocks = kids ? [] : (spec.rocks || []).map(r => ({ ...r }));
+  const enemies = kids ? [] : (spec.enemies || []).map(e => ({ ...e, phase: 0 }));
+  const fans = kids ? [] : (spec.fans || []).map(f => ({ ...f }));
+  const wheels = kids ? [] : (spec.wheels || []).map(w => ({ ...w }));
+  const hazardStars = kids ? [] : (spec.hazardStars || []).map(h => ({ ...h }));
+  const planks = (spec.planks || []).map(p => ({ ...p }));
   return {
-    spawn: { x: 70, y: 580 },
+    spawn: spec.spawn ? { ...spec.spawn } : { x: 70, y: 580 },
     plats, boxes, moving, ceilings, spikes, button, gate,
     slopes, springs, stars, checkpoints, wood,
+    rocks, enemies, fans, wheels, hazardStars, planks,
     respawn: null,
-    house: { x: houseX, platY: houseY },
+    house: { ...house },
     hint: '',
   };
 }
+// Puerta de la casita de perro: 30px de ancho y 42 de alto, centrada
+// en la casita (la casita mide 90px de ancho sobre su plataforma).
 function doorRect(lv) {
-  return { x: lv.house.x - 22, y: lv.house.platY - 66, w: 44, h: 66 };
+  return { x: lv.house.x - 15, y: lv.house.platY - 42, w: 30, h: 42 };
+}
+// Rect (AABB) de una roca gris, a partir de su centro y su radio.
+function rockRect(r) {
+  return { x: r.x - r.r, y: r.y - r.r, w: r.r * 2, h: r.r * 2 };
 }
 // Altura de la superficie de una rampa en una posición x (estilo Red
 // Ball 4): dir=1 sube hacia la derecha, dir=-1 sube hacia la izquierda.
@@ -910,11 +1218,16 @@ function doorTriggerRect(lv) {
   const d = doorRect(lv);
   return { x: d.x, y: d.y + 30, w: d.w, h: 36 };
 }
-// Rects sólidos extra: techos bajos y compuerta cerrada (son suelo
-// para aterrizar y paredes por los lados/por debajo).
+// Rects sólidos extra: muros de borde del nivel (estilo original: el
+// mundo es una caja cerrada), techos bajos y compuerta cerrada (son
+// suelo para aterrizar y paredes por los lados/por debajo).
 function solidRects() {
   if (!world) return [];
-  const list = (world.ceilings || []).map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] }));
+  const list = [
+    { x: 0, y: 0, w: WALL, h: H },            // muro izquierdo
+    { x: W - WALL, y: 0, w: WALL, h: H },     // muro derecho
+    { x: 0, y: 0, w: W, h: WALL },            // muro superior
+  ].concat((world.ceilings || []).map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] })));
   if (world.gate && !world.gate.open) {
     list.push({ x: world.gate.x, y: world.gate.y, w: world.gate.w, h: world.gate.h });
   }
@@ -932,6 +1245,11 @@ function setupLevel(idx) {
   world = buildLevel(idx + 1, gameMode);
   world.boxes = world.boxes.map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
   world.moving = world.moving.map(m => ({ ...m }));
+  // Rocas (con velocidad y apoyo, como las cajas), enemigos (fase de
+  // patrulla aleatoria) y ruedas (ángulo inicial propio).
+  world.rocks = (world.rocks || []).map(r => ({ ...r, vx: 0, vy: 0, ground: false }));
+  world.enemies = (world.enemies || []).map(e => ({ ...e, phase: Math.random() * 6.28 }));
+  world.wheels = (world.wheels || []).map(w => ({ ...w }));
   // Reintento tras reventar el globo: se reaparece en el último
   // checkpoint del mismo nivel (si lo había); si no, en el inicio.
   const start = (pendingSpawn && pendingSpawn.level === idx)
@@ -1052,18 +1370,69 @@ function completeLevel() {
   for (let i = 0; i < 3; i++) {
     const s = document.createElement('span');
     s.textContent = '★';
-    if (i < levelStars) s.className = 'on';
+    // Las estrellas caen/brillan al aparecer, como en el original.
+    s.className = (i < levelStars ? 'on ' : '') + 'pop';
     starsEl.appendChild(s);
   }
+  drawCompletePou(); // cara grande de Pou a la izquierda (estilo original)
   $('complete-next-btn').style.visibility = level >= LEVEL_COUNT - 1 ? 'hidden' : 'visible';
   showOnly('complete-screen');
   Music.jingle();
 }
 
+// Cara grande de Pou en la pantalla LEVEL COPLETE (estilo original:
+// la cara ocupa la izquierda de la pantalla). Se dibuja en el canvas
+// pequeño #complete-pou cuando se completa el nivel.
+function drawCompletePou() {
+  const c = $('complete-pou');
+  if (!c) return;
+  const c2 = c.getContext('2d');
+  if (!c2) return;
+  const W2 = c.width, H2 = c.height;
+  c2.clearRect(0, 0, W2, H2);
+  c2.save();
+  c2.translate(W2 / 2, H2 / 2 + 6);
+  const sc = Math.min(W2, H2) / 86;
+  c2.scale(sc, sc);
+  // Cuerpo: pera redondeada (mismo dibujo que en el juego, en grande).
+  const g = c2.createLinearGradient(0, -32, 0, 32);
+  g.addColorStop(0, '#f2c79b'); g.addColorStop(0.55, '#eab887'); g.addColorStop(1, '#dd9f66');
+  c2.fillStyle = g; c2.strokeStyle = '#c98d55'; c2.lineWidth = 2;
+  c2.beginPath();
+  c2.moveTo(0, -32);
+  c2.bezierCurveTo(14, -32, 24, -18, 27, -2);
+  c2.bezierCurveTo(29, 14, 24, 28, 12, 31);
+  c2.quadraticCurveTo(0, 33, -12, 31);
+  c2.bezierCurveTo(-24, 28, -29, 14, -27, -2);
+  c2.bezierCurveTo(-24, -18, -14, -32, 0, -32);
+  c2.closePath(); c2.fill(); c2.stroke();
+  // Brillo suave arriba a la izquierda.
+  c2.globalAlpha = 0.20; c2.fillStyle = '#fff';
+  c2.beginPath(); c2.ellipse(-12, -14, 6, 12, -0.25, 0, Math.PI * 2); c2.fill();
+  c2.globalAlpha = 1;
+  // Ojos enormes mirando arriba a la derecha.
+  const eye = (ex) => {
+    c2.fillStyle = '#fff'; c2.strokeStyle = '#191919'; c2.lineWidth = 2.5;
+    c2.beginPath(); c2.arc(ex, -20, 11.5, 0, Math.PI * 2); c2.fill(); c2.stroke();
+    c2.fillStyle = '#111';
+    c2.beginPath(); c2.arc(ex + 3, -22, 6.5, 0, Math.PI * 2); c2.fill();
+    c2.fillStyle = '#fff';
+    c2.beginPath(); c2.arc(ex + 1, -25, 2.2, 0, Math.PI * 2); c2.fill();
+  };
+  eye(-11); eye(11);
+  // Boca grande abierta.
+  c2.fillStyle = '#7e2f1c'; c2.strokeStyle = '#5e1f10'; c2.lineWidth = 2;
+  c2.beginPath(); c2.ellipse(0, 3, 11, 8.5, -0.08, 0, Math.PI * 2); c2.fill(); c2.stroke();
+  c2.restore();
+}
+
 /* ---------- Física ---------- */
 function jump() {
   if (state !== 'playing' || !running || floatMode) return;
-  if (player.ground) { player.vy = JUMP_VY; player.ground = false; player.groundPlat = null; }
+  if (player.ground) {
+    player.vy = JUMP_VY; player.ground = false; player.groundPlat = null;
+    Music.sfx('jump');
+  }
 }
 /* ---------- Tamaño de Pou según la forma (límite del globo) ---------- */
 // Al inflarse como globo (modos normal y adulto) Pou crece de 40x52
@@ -1081,7 +1450,7 @@ function applyPlayerSize() {
   const w = (floatMode && gameMode !== 'kids') ? bs.w : NORMAL_W;
   const h = (floatMode && gameMode !== 'kids') ? bs.h : NORMAL_H;
   player.w = w; player.h = h;
-  player.x = clamp(cx - w / 2, 0, W - w);
+  player.x = clamp(cx - w / 2, WALL, W - WALL - w);
   player.y = bottom - h;
 }
 // ¿Cabe el globo donde está Pou? (sin sólidos encima al inflarse).
@@ -1115,6 +1484,7 @@ function toggleFloat() { setFloat(!floatMode); }
 /* Globo reventado por un pincho: nivel fallido (modos normal y adulto).
    El reintento vuelve a empezar en el último checkpoint tocado. */
 function burstBalloon() {
+  Music.sfx('burst');
   pendingSpawn = (world && world.respawn) ? { ...world.respawn, level } : null;
   running = false;
   state = 'failed';
@@ -1209,6 +1579,32 @@ function update(dt) {
   }
   // Resortes: la compresión se va soltando.
   for (const sp of (world.springs || [])) sp.anim = Math.max(0, (sp.anim || 0) - dt * 3);
+  // Enemigos: patrullan de un lado a otro (seno) sobre su zona.
+  for (const e of world.enemies) {
+    e.phase += dt * e.speed;
+    e.x = e.baseX + Math.sin(e.phase) * e.range;
+  }
+  // Ruedas de madera: giran despacio; si Pou está encima, gira con
+  // ellas (se conserva su posición a lo largo del tablón y se apoya
+  // sobre su superficie). Si se sale por un extremo, se cae.
+  for (const w of world.wheels) {
+    w.angle += w.speed * dt;
+    if (player.groundPlat === w) {
+      const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
+      const dx = pcx - w.cx, dy = pcy - w.cy;
+      const cos = Math.cos(w.angle), sin = Math.sin(w.angle);
+      const lx = dx * cos + dy * sin;
+      if (Math.abs(lx) > w.len / 2) {
+        player.groundPlat = null; player.ground = false;
+      } else {
+        const ly = -(7 + player.h / 2);
+        const nx = w.cx + lx * cos - ly * sin;
+        const ny = w.cy + lx * sin + ly * cos;
+        player.x = clamp(nx - player.w / 2, WALL, W - WALL - player.w);
+        player.y = ny - player.h / 2;
+      }
+    }
+  }
 
   // Dirección horizontal: botones/teclado, joystick por arrastre,
   // o inclinación si el modo es giroscopio. Prioridad: botones/teclado,
@@ -1228,7 +1624,7 @@ function update(dt) {
   } else if (kidsPointing) {
     const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
     const dx = kidsTarget.x - pcx, dy = kidsTarget.y - pcy;
-    if (kidsTarget.y < player.y - 40) {
+    if (kidsTarget.y < pcy - 16) {
       // Punto alto: flotar automáticamente hacia el punto.
       if (!floatMode) { floatMode = true; applyPlayerSize(); updateFloatButton(); }
       dirX = clamp(dx / 60, -1, 1);
@@ -1271,13 +1667,35 @@ function update(dt) {
   if (gameMode === 'kids' && player.ground && Math.abs(player.vx) > 20) {
     walkPhase += Math.abs(player.vx) * dt * 0.055;
   }
+  // Ventiladores azules: la columna de aire sopla a Pou hacia arriba
+  // mientras esté encima (también en forma normal, sin gastar aire).
+  for (const f of world.fans) {
+    const pcx = player.x + player.w / 2;
+    if (pcx >= f.x - 8 && pcx <= f.x + f.w + 8 &&
+        player.y + player.h > f.y - FAN_RANGE && player.y < f.y + f.h) {
+      player.vy = Math.min(player.vy, FAN_LIFT);
+      if (frame % 5 === 0) {
+        particles.push({
+          x: f.x + f.w / 2 + (Math.random() - 0.5) * 30,
+          y: f.y - 6 - Math.random() * 30,
+          vx: (Math.random() - 0.5) * 30, vy: -120 - Math.random() * 60,
+          life: 0.4, max: 0.4, size: 2 + Math.random() * 2,
+        });
+      }
+    }
+  }
 
   // Integración horizontal + bloqueo lateral simple en cajas.
   const prevX = player.x;
   player.x += player.vx * dt;
-  player.x = clamp(player.x, 0, W - player.w);
+  player.x = clamp(player.x, WALL, W - WALL - player.w);
   for (const b of world.boxes) {
     if (!intersects(player, b)) continue;
+    if (b.hanging) {
+      // Caja colgando de una cuerda: no se empuja; es sólida por el lado.
+      if (player.y + player.h - b.y > 10) player.x = prevX;
+      continue;
+    }
     if (floatMode && gameMode !== 'kids') {
       // Sin peso: el globo NO empuja la caja; la caja es sólida por el lado.
       if (player.y + player.h - b.y > 14) player.x = prevX;
@@ -1287,13 +1705,35 @@ function update(dt) {
     if (player.vx !== 0) {
       const push = player.vx * dt;
       const oldBx = b.x;
-      b.x = clamp(b.x + push, 0, W - b.w);
+      b.x = clamp(b.x + push, WALL, W - WALL - b.w);
       // Si la caja no pudo moverse (pared), Pou no la atraviesa.
       if (b.x === oldBx) player.x = prevX;
       else if (player.x + player.w > b.x && player.x < b.x + b.w) {
         player.x = player.vx > 0 ? b.x - player.w : b.x + b.w;
       }
     } else if (player.y + player.h - b.y > 10) {
+      player.x = prevX;
+    }
+  }
+
+  // Rocas: se empujan como las cajas (pero el globo no las mueve:
+  // la roca es sólida por el lado para el globo).
+  for (const r of world.rocks) {
+    const rr = rockRect(r);
+    if (!intersects(player, rr)) continue;
+    if (floatMode && gameMode !== 'kids') {
+      if (player.y + player.h - rr.y > 14) player.x = prevX;
+      continue;
+    }
+    if (player.vx !== 0) {
+      const oldRx = r.x;
+      r.x = clamp(r.x + player.vx * dt, WALL + r.r, W - WALL - r.r);
+      const nr = rockRect(r);
+      if (r.x === oldRx) player.x = prevX;
+      else if (player.x + player.w > nr.x && player.x < nr.x + nr.w) {
+        player.x = player.vx > 0 ? nr.x - player.w : nr.x + nr.w;
+      }
+    } else if (player.y + player.h - rr.y > 10) {
       player.x = prevX;
     }
   }
@@ -1338,6 +1778,27 @@ function update(dt) {
         }
       }
     }
+    // Ruedas: aterrizar sobre el tablón que gira (su superficie es la
+    // línea del tablón en su ángulo actual).
+    if (!player.ground) {
+      for (const w of world.wheels) {
+        const cos = Math.cos(w.angle), sin = Math.sin(w.angle);
+        const pcx = player.x + player.w / 2;
+        const dx = pcx - w.cx, dy = (player.y + player.h / 2) - w.cy;
+        const lx = dx * cos + dy * sin;
+        const surfY = w.cy + lx * sin - 7 * cos;
+        if (Math.abs(lx) <= w.len / 2 + 6 &&
+            player.y + player.h >= surfY - 2 && prevBottom <= surfY + 12) {
+          const nly = -(7 + player.h / 2);
+          const nx = w.cx + lx * cos - nly * sin;
+          const ny = w.cy + lx * sin + nly * cos;
+          player.x = clamp(nx - player.w / 2, WALL, W - WALL - player.w);
+          player.y = ny - player.h / 2;
+          player.vy = 0; player.ground = true; player.groundPlat = w;
+          break;
+        }
+      }
+    }
     if (!player.ground) {
       for (const p of allPlats(world)) {
         const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
@@ -1355,6 +1816,14 @@ function update(dt) {
         }
       }
     }
+    if (!player.ground) {
+      for (const r of world.rocks) {
+        const rr = rockRect(r);
+        if (intersects(player, rr) && prevBottom <= rr.y + 12) {
+          player.y = rr.y - player.h; player.vy = 0; player.ground = true; break;
+        }
+      }
+    }
   }
   if (!floatMode && player.ground && !wasGround) {
     // Aterrizaje: en Kids Pou se aplasta un instante (squash) y, si está
@@ -1365,8 +1834,9 @@ function update(dt) {
     }
   }
 
-  // Gravedad y apoyo de las cajas.
+  // Gravedad y apoyo de las cajas (las colgantes no caen).
   for (const b of world.boxes) {
+    if (b.hanging) continue;
     b.vy = Math.min((b.vy || 0) + GRAVITY * dt, 700);
     const bPrevBottom = b.y + b.h;
     b.y += b.vy * dt;
@@ -1377,7 +1847,24 @@ function update(dt) {
         if (intersects(b, r) && bPrevBottom <= r.y + 10) { b.y = r.y - b.h; b.vy = 0; b.ground = true; break; }
       }
     }
-    b.x = clamp(b.x, 0, W - b.w);
+    b.x = clamp(b.x, WALL, W - WALL - b.w);
+  }
+
+  // Gravedad y apoyo de las rocas (ruedan y se apoyan en plataformas).
+  for (const r of world.rocks) {
+    r.vy = Math.min((r.vy || 0) + GRAVITY * dt, 700);
+    const rPrevBottom = r.y + r.r;
+    r.y += r.vy * dt;
+    r.ground = false;
+    if (r.vy >= 0) {
+      for (const p of allPlats(world)) {
+        const pr = { x: p[0], y: p[1], w: p[2], h: p[3] };
+        if (intersects(rockRect(r), pr) && rPrevBottom <= pr.y + 10) {
+          r.y = pr.y - r.r; r.vy = 0; r.ground = true; break;
+        }
+      }
+    }
+    r.x = clamp(r.x, WALL + r.r, W - WALL - r.r);
   }
 
   for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
@@ -1405,6 +1892,7 @@ function update(dt) {
       st.taken = true;
       starsCollected++;
       score += STAR_BONUS;
+      Music.sfx('star');
       updateStarHud();
       showToast('¡Estrella! +' + STAR_BONUS);
       for (let i = 0; i < 8; i++) {
@@ -1425,6 +1913,7 @@ function update(dt) {
     if (intersects(player, zone)) {
       cp.active = true;
       world.respawn = { x: cp.x + cp.w / 2 - NORMAL_W / 2, y: cp.baseY - NORMAL_H };
+      Music.sfx('checkpoint');
       showToast('¡Punto de control!');
     }
   }
@@ -1436,10 +1925,13 @@ function update(dt) {
     const b = world.button;
     const zone = { x: b.x - 4, y: b.y - 14, w: b.w + 8, h: 16 };
     const byBox = world.boxes.some(bx => intersects(bx, { x: b.x, y: b.y - 10, w: b.w, h: 12 }));
+    // La roca gris pesa: también presiona el botón si está encima.
+    const byRock = world.rocks.some(rk => intersects(rockRect(rk), { x: b.x, y: b.y - 10, w: b.w, h: 12 }));
     const byPou = !floatMode && intersects(player, zone);
-    if (byPou || byBox) {
+    if (byPou || byBox || byRock) {
       world.button.pressed = true;
       world.gate.open = true;
+      Music.sfx('button');
       showToast('¡Compuerta abierta!');
     }
   }
@@ -1449,6 +1941,27 @@ function update(dt) {
   if (gameMode !== 'kids') {
     for (const s of (world.spikes || [])) {
       if (!intersects(player, s)) continue;
+      if (floatMode) { burstBalloon(); return; }
+      respawn(); return;
+    }
+  }
+
+  // Enemigo naranja con pinchos (modos normal y adulto): tocarlo en
+  // forma normal hace reaparecer a Pou; si lo toca el globo, revienta.
+  if (gameMode !== 'kids') {
+    for (const e of world.enemies) {
+      if (!intersects(player, e)) continue;
+      if (floatMode) { burstBalloon(); return; }
+      respawn(); return;
+    }
+  }
+
+  // Estrellas marrones/blancas con pinchos: peligro estático, igual
+  // que un pincho.
+  if (gameMode !== 'kids') {
+    for (const hs of world.hazardStars) {
+      const r = { x: hs.x - hs.r, y: hs.y - hs.r, w: hs.r * 2, h: hs.r * 2 };
+      if (!intersects(player, r)) continue;
       if (floatMode) { burstBalloon(); return; }
       respawn(); return;
     }
@@ -1541,6 +2054,23 @@ function drawFullBackground(cw, ch, scale, ox, oy) {
     const hx = (((i * 430 + 150 - elapsed * 3) % (cw + 460)) + cw + 460) % (cw + 460) - 230;
     ctx.beginPath(); ctx.arc(hx, gy, 130 * scale + 50, Math.PI, 0); ctx.fill();
   }
+  // Árboles redondos al fondo, estilo original: dos capas, una clara
+  // atrás y otra más oscura delante, con troncos finos.
+  const treeLayer = (color, trunk, yOff, rBase, spacing, phase) => {
+    ctx.fillStyle = trunk;
+    for (let x = phase; x < cw + spacing; x += spacing) {
+      ctx.fillRect(x - 3 * scale, gy - 46 * scale + yOff, 6 * scale, 46 * scale - yOff);
+    }
+    ctx.fillStyle = color;
+    for (let x = phase; x < cw + spacing; x += spacing) {
+      const r = (rBase + ((x * 7) % 13)) * scale;
+      ctx.beginPath(); ctx.arc(x, gy - 58 * scale + yOff, r, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x - r * 0.55, gy - 40 * scale + yOff, r * 0.62, 0, 7); ctx.fill();
+      ctx.beginPath(); ctx.arc(x + r * 0.55, gy - 40 * scale + yOff, r * 0.62, 0, 7); ctx.fill();
+    }
+  };
+  treeLayer('#8fd07e', '#7a5230', -14, 26, 130, 40);
+  treeLayer('#4da34d', '#5e3a17', 0, 30, 170, 120);
   // Suelo y árboles a lo ancho, a la altura del suelo del mundo.
   if (gy < ch) {
     const spacing = 92 * scale;
@@ -1584,6 +2114,31 @@ function drawFullBackground(cw, ch, scale, ox, oy) {
       ctx.beginPath(); ctx.moveTo(x + 8, gy + 14 * scale); ctx.lineTo(x + 5, gy + 6 * scale); ctx.stroke();
     }
   }
+}
+// Muros de borde marrones con textura de piedra/tierra, estilo
+// original: enmarcan el nivel por izquierda, derecha y arriba. El
+// muro superior lleva una franja de hierba verde en su borde superior.
+function drawWalls() {
+  const stone = (x, y, w, h) => {
+    ctx.fillStyle = '#7a5230'; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = '#8a5f38';
+    for (let yy = y + 5; yy < y + h - 4; yy += 16) {
+      for (let xx = x + 4 + ((Math.floor(yy / 16) % 2) * 8); xx < x + w - 6; xx += 18) {
+        ctx.fillRect(xx, yy, 10, 6);
+      }
+    }
+    ctx.fillStyle = '#5e3a17';
+    for (let yy = y + 11; yy < y + h - 4; yy += 22) {
+      for (let xx = x + 9; xx < x + w - 6; xx += 24) ctx.fillRect(xx, yy, 5, 4);
+    }
+  };
+  stone(0, 0, WALL, H);
+  stone(W - WALL, 0, WALL, H);
+  stone(0, 0, W, WALL);
+  // Hierba sobre el muro superior.
+  ctx.fillStyle = '#5ec92e'; ctx.fillRect(0, 0, W, 7);
+  ctx.fillStyle = '#3da33d';
+  for (let xx = 6; xx < W - 6; xx += 16) ctx.fillRect(xx, 7, 6, 3);
 }
 function drawPlatform(x, y, w, h) {
   // Colina estilo Red Ball 4: borde superior verde redondeado y tierra
@@ -1707,83 +2262,222 @@ function drawCheckpoint(cp) {
   ctx.beginPath(); ctx.ellipse(cp.x + cp.w / 2, cp.y + cp.h, 10, 4, 0, 0, 7); ctx.fill();
 }
 function drawBox(b) {
-  ctx.fillStyle = '#c89a5a'; ctx.fillRect(b.x, b.y, b.w, b.h);
-  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 3; ctx.strokeRect(b.x + 1.5, b.y + 1.5, b.w - 3, b.h - 3);
-  ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + b.w, b.y + b.h);
-  ctx.moveTo(b.x + b.w, b.y); ctx.lineTo(b.x, b.y + b.h); ctx.stroke();
-  ctx.fillStyle = '#8a5a2b';
-  ctx.fillRect(b.x + 4, b.y + 4, 6, 6); ctx.fillRect(b.x + b.w - 10, b.y + 4, 6, 6);
-  ctx.fillRect(b.x + 4, b.y + b.h - 10, 6, 6); ctx.fillRect(b.x + b.w - 10, b.y + b.h - 10, 6, 6);
+  // Caja de madera estilo original: tablón diagonal y esquinas
+  // metálicas con remaches. Si cuelga, lleva una cuerda desde arriba.
+  if (b.hanging) {
+    ctx.strokeStyle = '#8a6d3f'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(b.x + b.w / 2, 0); ctx.lineTo(b.x + b.w / 2, b.y); ctx.stroke();
+  }
+  ctx.fillStyle = '#d9a860'; ctx.fillRect(b.x, b.y, b.w, b.h);
+  ctx.fillStyle = '#c89a5a'; ctx.fillRect(b.x + 3, b.y + 3, b.w - 6, b.h - 6);
+  // Tablón diagonal.
+  ctx.strokeStyle = '#a9743f'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(b.x + 4, b.y + 4); ctx.lineTo(b.x + b.w - 4, b.y + b.h - 4); ctx.stroke();
+  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
+  ctx.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+  // Esquinas metálicas con remaches.
+  ctx.fillStyle = '#9aa5ad';
+  const c = 9;
+  ctx.fillRect(b.x, b.y, c, c); ctx.fillRect(b.x + b.w - c, b.y, c, c);
+  ctx.fillRect(b.x, b.y + b.h - c, c, c); ctx.fillRect(b.x + b.w - c, b.y + b.h - c, c, c);
+  ctx.fillStyle = '#5d6b76';
+  ctx.beginPath(); ctx.arc(b.x + 4.5, b.y + 4.5, 1.8, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x + b.w - 4.5, b.y + 4.5, 1.8, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x + 4.5, b.y + b.h - 4.5, 1.8, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x + b.w - 4.5, b.y + b.h - 4.5, 1.8, 0, 7); ctx.fill();
+}
+// Plataformas móviles estilo original: barras amarillas, azules o
+// naranjas con extremos redondeados y tornillos (las verticales son
+// elevadores finos del mismo color).
+const MOVER_COLORS = {
+  yellow: { main: '#ffd93b', dark: '#c99327', light: '#ffe27a' },
+  blue: { main: '#2aa9f2', dark: '#1a6fb0', light: '#7ed0f7' },
+  orange: { main: '#ff7f2a', dark: '#c25a10', light: '#ffa860' },
+};
+function drawMoving(m) {
+  const c = MOVER_COLORS[m.color] || MOVER_COLORS.yellow;
+  ctx.fillStyle = c.dark; ctx.fillRect(m.x - 1, m.y - 1, m.w + 2, m.h + 2);
+  ctx.fillStyle = c.main;
+  ctx.beginPath(); ctx.roundRect(m.x, m.y, m.w, m.h, 6); ctx.fill();
+  ctx.fillStyle = c.light; ctx.fillRect(m.x + 6, m.y + 2, m.w - 12, 4);
+  ctx.fillStyle = c.dark;
+  ctx.beginPath(); ctx.arc(m.x + 10, m.y + m.h / 2, 2.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(m.x + m.w - 10, m.y + m.h / 2, 2.5, 0, 7); ctx.fill();
+  if (m.axis !== 'x') {
+    // Elevador vertical: varilla fina hacia arriba, como un pistón.
+    ctx.strokeStyle = c.dark; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(m.x + m.w / 2, m.y); ctx.lineTo(m.x + m.w / 2, Math.max(0, m.y - 18)); ctx.stroke();
+  }
+}
+// Tablón vertical de madera con tornillos (decorativo, estilo original).
+function drawPlank(p) {
+  ctx.fillStyle = '#8a5a2b'; ctx.fillRect(p[0], p[1], p[2], p[3]);
+  ctx.fillStyle = '#a9743f'; ctx.fillRect(p[0] + 3, p[1] + 3, p[2] - 6, p[3] - 6);
+  ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 2;
+  ctx.strokeRect(p[0] + 1, p[1] + 1, p[2] - 2, p[3] - 2);
+  ctx.fillStyle = '#5d6b76';
+  ctx.beginPath(); ctx.arc(p[0] + p[2] / 2, p[1] + 12, 4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(p[0] + p[2] / 2, p[1] + p[3] - 12, 4, 0, 7); ctx.fill();
+  ctx.fillStyle = '#9aa5ad';
+  ctx.beginPath(); ctx.arc(p[0] + p[2] / 2, p[1] + 12, 1.8, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(p[0] + p[2] / 2, p[1] + p[3] - 12, 1.8, 0, 7); ctx.fill();
+}
+// Roca gris redonda, con brillo y grietas.
+function drawRock(r) {
+  const g = ctx.createRadialGradient(r.x - 8, r.y - 10, 3, r.x, r.y, r.r);
+  g.addColorStop(0, '#c9ced4'); g.addColorStop(0.7, '#9aa5ad'); g.addColorStop(1, '#7a838c');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(r.x, r.y, r.r, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#5d6b76'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = '#6b7280'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(r.x - 12, r.y - 4); ctx.lineTo(r.x - 2, r.y + 4); ctx.lineTo(r.x + 6, r.y - 2); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(r.x + 4, r.y + 10); ctx.lineTo(r.x + 12, r.y + 16); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath(); ctx.ellipse(r.x - 9, r.y - 11, 7, 4, -0.5, 0, 7); ctx.fill();
+}
+// Enemigo naranja con pinchos (erizo): cuerpo redondo naranja con
+// púas, ojos enfadados y patitas. Patrulla de un lado a otro.
+function drawEnemy(e) {
+  const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+  ctx.fillStyle = '#8a4d00';
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const x0 = cx + Math.cos(a) * (e.w / 2 - 2), y0 = cy + Math.sin(a) * (e.h / 2 - 2);
+    const x1 = cx + Math.cos(a - 0.12) * (e.w / 2 + 7), y1 = cy + Math.sin(a - 0.12) * (e.h / 2 + 7);
+    const x2 = cx + Math.cos(a + 0.12) * (e.w / 2 + 7), y2 = cy + Math.sin(a + 0.12) * (e.h / 2 + 7);
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#ff8c1a';
+  ctx.beginPath(); ctx.arc(cx, cy, e.w / 2 - 2, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#b25a0d'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(cx - 7, cy - 4, 5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 7, cy - 4, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(cx - 6, cy - 3, 2.5, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 8, cy - 3, 2.5, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#7a1500'; ctx.lineWidth = 2; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(cx - 12, cy - 11); ctx.lineTo(cx - 3, cy - 8); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx + 12, cy - 11); ctx.lineTo(cx + 3, cy - 8); ctx.stroke();
+  ctx.fillStyle = '#b25a0d';
+  ctx.beginPath(); ctx.ellipse(cx - 9, cy + e.h / 2 - 2, 5, 3, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(cx + 9, cy + e.h / 2 - 2, 5, 3, 0, 0, 7); ctx.fill();
+}
+// Ventilador azul: cuadro azul con aspas que giran y rejilla.
+function drawFan(f) {
+  ctx.fillStyle = '#2aa9f2'; ctx.strokeStyle = '#1a6fb0'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(f.x, f.y, f.w, f.h, 8); ctx.fill(); ctx.stroke();
+  const cx = f.x + f.w / 2, cy = f.y + f.h / 2;
+  ctx.fillStyle = '#bfe6ff';
+  ctx.beginPath(); ctx.arc(cx, cy, f.w / 2 - 6, 0, 7); ctx.fill();
+  ctx.fillStyle = '#1a6fb0';
+  for (let i = 0; i < 4; i++) {
+    const a = elapsed * 6 + (i * Math.PI) / 2;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(a);
+    ctx.beginPath(); ctx.ellipse(0, -10, 5, 11, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(cx, cy, 5, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#1a6fb0'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, f.w / 2 - 6, 0, 7); ctx.stroke();
+}
+// Rueda de madera giratoria: círculo con radios y un tablón que gira
+// (el tablón es la superficie sobre la que se apoya Pou).
+function drawWheel(w) {
+  const cos = Math.cos(w.angle), sin = Math.sin(w.angle);
+  ctx.fillStyle = '#a9743f';
+  ctx.beginPath(); ctx.arc(w.cx, w.cy, w.r, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 5; ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const a = w.angle + (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(w.cx, w.cy);
+    ctx.lineTo(w.cx + Math.cos(a) * (w.r - 4), w.cy + Math.sin(a) * (w.r - 4));
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#c89a5a'; ctx.lineWidth = 14; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(w.cx - cos * (w.len / 2), w.cy - sin * (w.len / 2));
+  ctx.lineTo(w.cx + cos * (w.len / 2), w.cy + sin * (w.len / 2));
+  ctx.stroke();
+  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(w.cx - cos * (w.len / 2), w.cy - sin * (w.len / 2));
+  ctx.lineTo(w.cx + cos * (w.len / 2), w.cy + sin * (w.len / 2));
+  ctx.stroke();
+  ctx.fillStyle = '#5d6b76';
+  ctx.beginPath(); ctx.arc(w.cx, w.cy, 7, 0, 7); ctx.fill();
+  ctx.fillStyle = '#9aa5ad';
+  ctx.beginPath(); ctx.arc(w.cx, w.cy, 3, 0, 7); ctx.fill();
+}
+// Estrella con pinchos (peligro estático): marrón o bola blanca con pinchos.
+function drawHazardStar(hs) {
+  const cx = hs.x, cy = hs.y;
+  if (hs.color === 'white') {
+    ctx.fillStyle = '#9aa5ad';
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.4;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a - 0.15) * (hs.r - 3), cy + Math.sin(a - 0.15) * (hs.r - 3));
+      ctx.lineTo(cx + Math.cos(a) * (hs.r + 8), cy + Math.sin(a) * (hs.r + 8));
+      ctx.lineTo(cx + Math.cos(a + 0.15) * (hs.r - 3), cy + Math.sin(a + 0.15) * (hs.r - 3));
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = '#f2f2f2';
+    ctx.beginPath(); ctx.arc(cx, cy, hs.r - 2, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#5d6b76'; ctx.lineWidth = 2; ctx.stroke();
+    return;
+  }
+  ctx.fillStyle = '#8a5a2b'; ctx.strokeStyle = '#5e3a17'; ctx.lineWidth = 2;
+  drawStarShape(cx, cy, hs.r + 6); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#a9743f';
+  drawStarShape(cx, cy, hs.r - 4); ctx.fill();
 }
 function drawHouse(hx, platY) {
-  // Casa beige con tejado marrón, sobre su plataforma.
-  // Chimenea con humo animado
-  ctx.fillStyle = '#8a5a2b';
-  ctx.fillRect(hx + 28, platY - 132, 16, 32);
-  ctx.fillStyle = '#6b3f1d';
-  ctx.fillRect(hx + 25, platY - 136, 22, 6);
-  for (let i = 0; i < 3; i++) {
-    const rise = (elapsed * 14 + i * 24) % 72;
-    ctx.globalAlpha = Math.max(0, 0.45 - i * 0.13 - rise * 0.003);
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(hx + 36 + Math.sin(elapsed + i * 2) * 4, platY - 142 - rise, 6 + i * 2, 0, 7);
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = '#f1d29a'; ctx.fillRect(hx - 52, platY - 62, 104, 62);
-  ctx.strokeStyle = '#c8a06a'; ctx.lineWidth = 2; ctx.strokeRect(hx - 52, platY - 62, 104, 62);
-  ctx.fillStyle = '#8a5a2b';
-  ctx.beginPath(); ctx.moveTo(hx - 64, platY - 60); ctx.lineTo(hx, platY - 108); ctx.lineTo(hx + 64, platY - 60); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#5e3a17'; ctx.lineWidth = 3; ctx.stroke();
-  // Tejas del tejado
-  ctx.strokeStyle = '#6b3f1d'; ctx.lineWidth = 2;
-  for (let i = -2; i <= 2; i++) {
-    ctx.beginPath(); ctx.moveTo(hx + i * 20 - 8, platY - 78 - Math.abs(i) * -8); ctx.lineTo(hx + i * 20 + 8, platY - 78 - Math.abs(i) * -8); ctx.stroke();
-  }
-  // Ventanas con cruz
-  ctx.fillStyle = '#fff0c4';
-  ctx.fillRect(hx - 42, platY - 48, 18, 18); ctx.fillRect(hx + 24, platY - 48, 18, 18);
-  ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2;
-  ctx.strokeRect(hx - 42, platY - 48, 18, 18); ctx.strokeRect(hx + 24, platY - 48, 18, 18);
-  ctx.beginPath();
-  ctx.moveTo(hx - 33, platY - 48); ctx.lineTo(hx - 33, platY - 30);
-  ctx.moveTo(hx - 42, platY - 39); ctx.lineTo(hx - 24, platY - 39);
-  ctx.moveTo(hx + 33, platY - 48); ctx.lineTo(hx + 33, platY - 30);
-  ctx.moveTo(hx + 24, platY - 39); ctx.lineTo(hx + 42, platY - 39);
-  ctx.stroke();
-  // Flores junto a la puerta
-  const flowerAt = (fx, col) => {
-    ctx.strokeStyle = '#2f7d32'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(fx, platY); ctx.lineTo(fx, platY - 10); ctx.stroke();
-    ctx.fillStyle = col;
-    for (let p = 0; p < 5; p++) {
-      const a = (p / 5) * Math.PI * 2;
-      ctx.beginPath(); ctx.arc(fx + Math.cos(a) * 4, platY - 12 + Math.sin(a) * 4, 3, 0, 7); ctx.fill();
-    }
-    ctx.fillStyle = '#ffd93b';
-    ctx.beginPath(); ctx.arc(fx, platY - 12, 2.6, 0, 7); ctx.fill();
-  };
-  flowerAt(hx - 46, '#ff6b9d'); flowerAt(hx + 46, '#ff9f1c');
-  // Puerta en arco (marrón)
+  // Casita de perro de madera, estilo video original: paredes beige,
+  // tejado triangular marrón y puerta en arco. La puerta (doorRect)
+  // es la zona que completa el nivel.
   const d = doorRect(world);
+  // Paredes beige con tablones verticales.
+  ctx.fillStyle = '#f1d29a'; ctx.fillRect(hx - 45, platY - 52, 90, 52);
+  ctx.strokeStyle = '#c8a06a'; ctx.lineWidth = 2; ctx.strokeRect(hx - 45, platY - 52, 90, 52);
+  ctx.strokeStyle = '#d9b47c'; ctx.lineWidth = 1.5;
+  for (let x = hx - 30; x <= hx + 30; x += 15) {
+    ctx.beginPath(); ctx.moveTo(x, platY - 52); ctx.lineTo(x, platY); ctx.stroke();
+  }
+  // Tejado triangular marrón.
+  ctx.fillStyle = '#8a5a2b';
+  ctx.beginPath(); ctx.moveTo(hx - 56, platY - 50); ctx.lineTo(hx, platY - 92); ctx.lineTo(hx + 56, platY - 50); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#5e3a17'; ctx.lineWidth = 3; ctx.stroke();
+  // Tejas del tejado.
+  ctx.strokeStyle = '#6b3f1d'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(hx - 34, platY - 66); ctx.lineTo(hx + 34, platY - 66); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(hx - 18, platY - 79); ctx.lineTo(hx + 18, platY - 79); ctx.stroke();
+  // Puerta en arco (marrón oscuro) con pomo dorado.
   ctx.fillStyle = '#6b4423';
   ctx.beginPath();
   ctx.moveTo(d.x, d.y + d.h);
-  ctx.lineTo(d.x, d.y + 18);
-  ctx.arc(d.x + d.w / 2, d.y + 18, d.w / 2, Math.PI, 0);
+  ctx.lineTo(d.x, d.y + 15);
+  ctx.arc(d.x + d.w / 2, d.y + 15, d.w / 2, Math.PI, 0);
   ctx.lineTo(d.x + d.w, d.y + d.h);
   ctx.closePath(); ctx.fill();
-  ctx.fillStyle = '#ffd77c'; ctx.beginPath(); ctx.arc(d.x + d.w - 8, d.y + 42, 3, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffd77c'; ctx.beginPath(); ctx.arc(d.x + d.w - 6, d.y + 28, 2.5, 0, 7); ctx.fill();
 }
 function drawSpikes() {
   for (const s of (world.spikes || [])) {
-    ctx.fillStyle = '#aab8c4'; ctx.strokeStyle = '#5d6b76'; ctx.lineWidth = 2;
+    // Franja verde en la base y triángulos color crema/amarillo,
+    // como en el original.
+    ctx.fillStyle = '#5ec92e'; ctx.fillRect(s.x - 2, s.y + s.h - 4, s.w + 4, 4);
+    ctx.fillStyle = '#f2d492'; ctx.strokeStyle = '#b98d2e'; ctx.lineWidth = 1.5;
     const n = Math.max(2, Math.round(s.w / 14));
     for (let i = 0; i < n; i++) {
       const x0 = s.x + (i * s.w) / n, x1 = s.x + ((i + 1) * s.w) / n;
       ctx.beginPath();
-      ctx.moveTo(x0, s.y + s.h); ctx.lineTo((x0 + x1) / 2, s.y); ctx.lineTo(x1, s.y + s.h);
+      ctx.moveTo(x0, s.y + s.h - 2); ctx.lineTo((x0 + x1) / 2, s.y); ctx.lineTo(x1, s.y + s.h - 2);
       ctx.closePath(); ctx.fill(); ctx.stroke();
     }
   }
@@ -1792,10 +2486,10 @@ function drawButton() {
   const b = world.button;
   if (!b) return;
   const y = b.pressed ? b.y + 3 : b.y;
-  ctx.fillStyle = b.pressed ? '#c99327' : '#ffd93b';
-  ctx.strokeStyle = '#8a6d1f'; ctx.lineWidth = 2;
+  ctx.fillStyle = b.pressed ? '#e06400' : '#ff7f2a';
+  ctx.strokeStyle = '#8a4d00'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.roundRect(b.x, y, b.w, b.pressed ? 5 : 8, 4); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#8a6d1f';
+  ctx.fillStyle = '#ffd77c';
   ctx.beginPath(); ctx.arc(b.x + b.w / 2, y + (b.pressed ? 2.5 : 4), 2, 0, 7); ctx.fill();
 }
 function drawGate() {
@@ -1918,15 +2612,22 @@ function draw() {
   // El fondo ya pinta el cielo del área de juego, así que no se repinta.
   drawFullBackground(cw, ch, scale, ox, oy);
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
+  drawWalls();
   for (const p of world.plats) {
     // El escalón más largo de algunos niveles es un puente de madera.
     if ((world.wood || []).includes(p)) drawWoodBridge(p[0], p[1], p[2], p[3]);
     else drawPlatform(p[0], p[1], p[2], p[3]);
   }
   for (const s of (world.slopes || [])) drawSlope(s);
-  for (const m of world.moving) drawPlatform(m.x, m.y, m.w, m.h);
+  for (const m of world.moving) drawMoving(m);
   for (const c of (world.ceilings || [])) drawPlatform(c[0], c[1], c[2], c[3]);
   for (const b of world.boxes) drawBox(b);
+  for (const p of (world.planks || [])) drawPlank(p);
+  for (const r of world.rocks) drawRock(r);
+  for (const e of world.enemies) drawEnemy(e);
+  for (const f of world.fans) drawFan(f);
+  for (const w of world.wheels) drawWheel(w);
+  for (const hs of world.hazardStars) drawHazardStar(hs);
   for (const sp of (world.springs || [])) drawSpring(sp);
   for (const st of (world.stars || [])) if (!st.taken) drawStar(st);
   for (const cp of (world.checkpoints || [])) drawCheckpoint(cp);
@@ -1950,44 +2651,114 @@ function draw() {
   }
 }
 
-/* ---------- Música (WebAudio simple, melodía alegre en bucle) ---------- */
+/* ---------- Música (WebAudio, loop alegre tipo chiptune) ---------- */
+// Melodía principal de 32 pasos (do mayor, alegre), con línea de bajo
+// y percusión ligera (bombo en los tiempos y charles en los
+// contratiempos). Todo con osciladores y un poco de ruido, sin
+// archivos de audio. Los efectos de sonido (salto, estrella,
+// checkpoint, botón, globo reventado) suenan aunque la música esté
+// apagada: son efectos del juego, no la melodía.
 const Music = (() => {
-  let ac = null, timer = null, step = 0;
-  const NOTES = [523, 659, 784, 659, 587, 698, 880, 784, 659, 784, 1047, 784, 880, 784, 659, 587];
-  function note(freq, when, dur) {
+  let ac = null, timer = null, step = 0, noiseBuf = null;
+  const STEP_MS = 210;
+  // Melodía: 4 compases de 8 pasos (notas en Hz; 0 = silencio).
+  const MELODY = [
+    523, 659, 784, 659, 880, 784, 659, 523,
+    587, 698, 880, 698, 784, 659, 587, 523,
+    659, 784, 1047, 784, 880, 784, 698, 659,
+    587, 659, 698, 587, 523, 0, 392, 523,
+  ];
+  // Bajo: una nota cada 2 pasos (16 notas).
+  const BASS = [
+    131, 131, 98, 98, 110, 110, 87, 87,
+    131, 131, 98, 98, 87, 87, 98, 131,
+  ];
+  function ensureCtx() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+      if (!noiseBuf) {
+        noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.05), ac.sampleRate);
+        const d = noiseBuf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+    } catch (e) { /* sin audio disponible */ }
+    return ac;
+  }
+  function tone(freq, when, dur, type, vol, slideTo) {
+    if (!ac || !freq) return;
     const o = ac.createOscillator(), g = ac.createGain();
-    o.type = 'triangle'; o.frequency.value = freq;
+    o.type = type || 'triangle';
+    o.frequency.setValueAtTime(freq, when);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, when + dur);
     g.gain.setValueAtTime(0.0001, when);
-    g.gain.exponentialRampToValueAtTime(0.08, when + 0.02);
+    g.gain.exponentialRampToValueAtTime(vol || 0.08, when + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
     o.connect(g); g.connect(ac.destination);
     o.start(when); o.stop(when + dur + 0.05);
   }
+  function noise(when, dur, vol, filterFreq) {
+    if (!ac || !noiseBuf) return;
+    const src = ac.createBufferSource();
+    src.buffer = noiseBuf;
+    const f = ac.createBiquadFilter();
+    f.type = 'highpass'; f.frequency.value = filterFreq || 6000;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(vol || 0.05, when);
+    g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+    src.connect(f); f.connect(g); g.connect(ac.destination);
+    src.start(when); src.stop(when + dur + 0.02);
+  }
   function start() {
     if (!musicOn || timer) return;
-    try {
-      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
-      if (ac.state === 'suspended') ac.resume();
-      const tick = () => {
-        if (!musicOn) return;
-        note(NOTES[step % NOTES.length], ac.currentTime, 0.42);
-        step++;
-        timer = setTimeout(tick, 300);
-      };
-      tick();
-    } catch (e) { /* sin audio disponible */ }
+    if (!ensureCtx()) return;
+    const tick = () => {
+      if (!musicOn) return;
+      const now = ac.currentTime;
+      const m = MELODY[step % MELODY.length];
+      if (m) tone(m, now, 0.24, 'square', 0.045);
+      if (step % 2 === 0) {
+        const b = BASS[(step / 2) % BASS.length];
+        if (b) tone(b, now, 0.4, 'triangle', 0.09);
+      }
+      if (step % 4 === 0) tone(150, now, 0.12, 'sine', 0.16, 50); // bombo
+      if (step % 4 === 2) noise(now, 0.03, 0.03, 7000);           // charles
+      step++;
+      timer = setTimeout(tick, STEP_MS);
+    };
+    tick();
   }
   function stop() { if (timer) { clearTimeout(timer); timer = null; } }
+  function sfx(name) {
+    try {
+      if (!ensureCtx()) return;
+      const now = ac.currentTime;
+      if (name === 'jump') tone(300, now, 0.14, 'square', 0.06, 700);
+      else if (name === 'star') {
+        tone(880, now, 0.12, 'triangle', 0.09);
+        tone(1319, now + 0.08, 0.18, 'triangle', 0.09);
+      } else if (name === 'checkpoint') {
+        [523, 659, 784].forEach((f, i) => tone(f, now + i * 0.07, 0.14, 'triangle', 0.09));
+      } else if (name === 'button') {
+        tone(180, now, 0.08, 'square', 0.1, 120);
+        tone(90, now, 0.12, 'sine', 0.14, 60);
+      } else if (name === 'burst') {
+        noise(now, 0.25, 0.12, 1500);
+        tone(400, now, 0.3, 'sawtooth', 0.07, 80);
+      }
+    } catch (e) { /* sin audio disponible */ }
+  }
   function jingle() {
     if (!musicOn) return;
     try {
-      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
-      if (ac.state === 'suspended') ac.resume();
-      [523, 659, 784, 1047].forEach((f, i) => note(f, ac.currentTime + i * 0.12, 0.3));
+      if (!ensureCtx()) return;
+      const now = ac.currentTime;
+      [523, 659, 784, 1047, 880, 1047, 1319, 1047].forEach((f, i) =>
+        tone(f, now + i * 0.12, 0.28, 'triangle', 0.09));
     } catch (e) {}
   }
   return {
-    start, stop, jingle,
+    start, stop, jingle, sfx,
     toggle() {
       musicOn = !musicOn;
       const b = $('pause-music-btn');
@@ -2195,6 +2966,9 @@ window.POU_TEST = {
   burstBalloon, applyPlayerSize, canBalloon,
   // Elementos estilo Red Ball 4 y animación Kids (para pruebas)
   slopeSurfaceY,
+  // Video original: muros, objetos nuevos y música (para pruebas)
+  solidRects, rockRect, draw, drawCompletePou, Music,
+  get wallSize() { return WALL; },
   get starsCollected() { return starsCollected; },
   get squashT() { return squashT; },
   get walkPhase() { return walkPhase; },
