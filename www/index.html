@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#2aa9f2">
-<meta name="description" content="Pou de regreso a casa con Liam: plataformas lateral fiel al original, con controles táctiles para Android.">
-<title>Pou de regreso a casa con Liam</title>
+<meta name="description" content="Dos juegos en una app: Pou de regreso a casa con Liam y La venganza de Pou, con controles táctiles para Android.">
+<title>Pou: dos juegos</title>
 <link rel="stylesheet" href="./style.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="./supabase-config.js"></script>
@@ -18,17 +18,18 @@
     <!-- HUD superpuesto dentro del juego (parte superior) -->
     <div id="hud">
       <button id="pause-btn" class="hudbtn" aria-label="Pausa">❚❚</button>
+      <button id="restart-btn" class="hudbtn" aria-label="Reiniciar nivel">↻</button>
       <div class="mission-title">POU · REGRESO A CASA <small>con Liam</small></div>
       <div class="hudtop">
         <span id="mode-badge" class="mode-badge hidden">KIDS</span>
-        <span>LEVELS / <b id="level-label">1</b></span>
-        <span>SCORE <b id="score">3000</b></span>
+        <span>NIVEL <b id="level-label">1</b></span>
+        <span>PUNTOS <b id="score">3000</b></span>
         <span id="star-wrap" class="star-wrap hidden">★ <b id="star-count">0</b>/3</span>
       </div>
     </div>
 
     <div id="rotate-hint" class="rotate-hint hidden">Gira el teléfono para jugar en horizontal</div>
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     <div id="hint-bar" class="hint-bar hidden"></div>
 
     <!-- Barra de aire y viento (solo modo Adulto) -->
@@ -38,22 +39,41 @@
       <span id="wind-arrow" class="wind-arrow" title="Viento">→</span>
     </div>
 
+    <!-- Selector de juego: siempre al abrir la app -->
+    <div id="selector-screen" class="overlay selector-overlay">
+      <h1 class="selector-title">¿Qué quieres jugar?</h1>
+      <div class="game-cards">
+        <button id="choose-regreso-btn" class="game-card regreso">
+          <img class="game-card-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam" onerror="this.remove()">
+          <span class="game-card-title">Pou de regreso a casa con Liam</span>
+          <span class="game-card-desc">Ayuda a Pou a volver a casa: camina, salta y flota como globo por 24 niveles. Modos Normal, Kids y Adulto.</span>
+        </button>
+        <button id="choose-venganza-btn" class="game-card venganza">
+          <span class="game-card-pou" aria-hidden="true"><span class="pou-eye left"></span><span class="pou-eye right"></span><span class="pou-mouth"></span></span>
+          <span class="game-card-title">La venganza de Pou</span>
+          <span class="game-card-desc">Cuida a Pou y a Poulina… y de noche escapa de Pou gigante con el autito. Terror suave.</span>
+        </button>
+      </div>
+      <p class="selector-version">v1.2.0 · Dos juegos en una app</p>
+    </div>
+
     <!-- Pantalla de título (como el original) -->
-    <div id="title-screen" class="overlay">
+    <div id="title-screen" class="overlay hidden">
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
-      <div id="logo-fallback" class="logo hidden">POU <span>BACK HOME</span></div>
-      <div class="version">v1.1.5</div>
+      <div id="logo-fallback" class="logo hidden">POU <span>DE REGRESO A CASA</span></div>
+      <div class="version">v1.2.0</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
+      <button id="title-selector-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
     </div>
 
     <!-- Pantalla de historia -->
     <div id="story-screen" class="overlay hidden">
       <div class="story-panel">
-        <h2>STORY</h2>
-        <p>Go adventure with Mr Pou in a strange forest! Help him overcome all difficulties, safe back home. Good luck!</p>
+        <h2>HISTORIA</h2>
+        <p>¡Pou se perdió en un bosque extraño! Ayúdalo a superar cada dificultad y a regresar a casa con Liam. ¡Buena suerte!</p>
         <button id="story-play-btn" class="btn-yellow">▶ JUGAR</button>
       </div>
     </div>
@@ -81,8 +101,8 @@
 
     <!-- Selector de niveles: 24 niveles, 4 filas x 6 columnas -->
     <div id="levels-screen" class="overlay hidden">
-      <h2 class="levels-title">LEVELS</h2>
-      <p class="total-score">Total Score: <b id="total-score">0</b></p>
+      <h2 class="levels-title">NIVELES</h2>
+      <p class="total-score">Puntos totales: <b id="total-score">0</b></p>
       <p class="small-note">Récord: <b class="best-label">0</b></p>
       <div id="level-grid" class="level-grid"></div>
       <button id="levels-back-btn" class="btn-green">← VOLVER</button>
@@ -90,13 +110,13 @@
 
     <!-- Fin de nivel -->
     <div id="complete-screen" class="overlay hidden">
-      <h2 class="complete-title">LEVEL COPLETE</h2>
+      <h2 class="complete-title">¡NIVEL COMPLETADO!</h2>
       <div class="complete-main">
         <canvas id="complete-pou" width="220" height="220" aria-hidden="true"></canvas>
         <div class="complete-info">
           <div id="stars" class="stars">★★★</div>
-          <p class="score-line">LEVEL SCORE <b id="level-score">0</b></p>
-          <p class="score-line">TOTAL SCORE <b id="complete-total-score">0</b></p>
+          <p class="score-line">PUNTOS DEL NIVEL <b id="level-score">0</b></p>
+          <p class="score-line">PUNTOS TOTALES <b id="complete-total-score">0</b></p>
         </div>
       </div>
       <div class="complete-buttons">
@@ -121,11 +141,13 @@
       <h2>PAUSA</h2>
       <p class="small-note">Récord: <b class="best-label">0</b> · <span id="pause-status">Nivel 1</span></p>
       <button id="resume-btn" class="btn-yellow">▶ CONTINUAR</button>
-      <button id="pause-music-btn" class="btn-green" aria-pressed="true">♪ MÚSICA: ON</button>
+      <button id="pause-music-btn" class="btn-green" aria-pressed="true">♪ MÚSICA: ACTIVADA</button>
       <button id="pause-settings-btn" class="btn-green">⚙ AJUSTES</button>
       <button id="pause-mode-btn" class="btn-green">🧒 MODO</button>
       <button id="pause-levels-btn" class="btn-green">▦ NIVELES</button>
+      <button id="pause-restart-btn" class="btn-green">↻ REINICIAR NIVEL</button>
       <button id="pause-title-btn" class="btn-green">⌂ TÍTULO</button>
+      <button id="pause-selector-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
     </div>
 
     <!-- Emergente: flotar con giroscopio (solo si el teléfono lo tiene) -->
@@ -161,6 +183,7 @@
         <div id="btn-size-list" class="btn-size-list"></div>
         <button id="edit-controls-btn" class="btn-yellow">✏️ EDITAR CONTROLES</button>
         <button id="reset-layout-btn" class="btn-green">↺ RESTABLECER CONTROLES</button>
+        <button id="setting-shake-btn" class="btn-green" aria-pressed="true">📳 SACUDIDA DE PANTALLA: SÍ</button>
         <button id="settings-close-btn" class="btn-green">✓ LISTO</button>
       </div>
     </div>
@@ -171,7 +194,7 @@
         <button id="left-btn" class="touch-btn" aria-label="Izquierda">◀</button>
         <button id="right-btn" class="touch-btn" aria-label="Derecha">▶</button>
       </div>
-      <div id="joystick" class="joystick hidden" aria-label="Joystick para moverse">
+      <div id="joystick" class="joystick hidden" aria-hidden="true">
         <div id="joystick-knob" class="joystick-knob"></div>
       </div>
       <div class="right-controls">
@@ -180,12 +203,55 @@
       </div>
     </div>
 
+    <!-- La venganza de Pou: segundo juego, totalmente separado -->
+    <section id="venganza-screen" class="venganza-screen hidden" aria-label="La venganza de Pou">
+      <canvas id="venganza-canvas" width="960" height="720" aria-label="La venganza de Pou: casa por cuartos"></canvas>
+      <div id="veng-toast" class="toast hidden" role="status" aria-live="polite"></div>
+      <button id="veng-pause-btn" class="hudbtn veng-pause" aria-label="Pausa">❚❚</button>
+      <div id="veng-joy" class="veng-joy" aria-hidden="true"><div id="veng-joy-knob" class="veng-joy-knob"></div></div>
+      <button id="veng-interact" class="veng-interact">INTERACTUAR</button>
+      <div id="veng-menu" class="veng-panel">
+        <h2 class="veng-title">LA VENGANZA<br>DE POU</h2>
+        <p class="veng-sub">Cuida a Pou… si te atreves. Terror suave.</p>
+        <button id="veng-continue-btn" class="btn-yellow">▶ CONTINUAR</button>
+        <button id="veng-new-btn" class="btn-green">★ NUEVA PARTIDA</button>
+        <button id="veng-menu-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
+        <p class="small-note">Joystick para moverte · INTERACTUAR para recoger y cuidar · Teclado: flechas/WASD + E</p>
+      </div>
+      <div id="veng-pause" class="veng-panel hidden">
+        <h2>PAUSA</h2>
+        <button id="veng-resume-btn" class="btn-yellow">▶ CONTINUAR</button>
+        <button id="veng-restart-btn" class="btn-green">↻ REINICIAR FASE</button>
+        <button id="veng-sound-btn" class="btn-green">♪ SONIDO: SÍ</button>
+        <button id="veng-pause-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
+      </div>
+      <div id="veng-note" class="veng-panel hidden">
+        <h2>💌 Nota de Poulina</h2>
+        <p class="veng-note-text">«Querido padre: me fui de casa. No me busques. Te quiero.<br>— Poulina»</p>
+        <p class="small-note">La casa se oscurece… algo grande se mueve en la recámara.</p>
+        <button id="veng-note-close-btn" class="btn-yellow">SEGUIR…</button>
+      </div>
+      <div id="veng-caught" class="veng-panel caught hidden">
+        <h2 class="veng-caught-title">¡POU TE ATRAPÓ!</h2>
+        <p>Pou gigante te encontró en la oscuridad.</p>
+        <button id="veng-caught-retry-btn" class="btn-yellow">↻ REINTENTAR EL ESCAPE</button>
+        <button id="veng-caught-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
+      </div>
+      <div id="veng-win" class="veng-panel hidden">
+        <h2>🎉 ¡ESCAPASTE!</h2>
+        <p id="veng-win-text">Escapaste de Pou gigante con el autito.</p>
+        <button id="veng-win-again-btn" class="btn-yellow">★ JUGAR OTRA VEZ</button>
+        <button id="veng-win-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
+      </div>
+    </section>
+
     <div id="edit-hint" class="edit-hint hidden">
       <span>Arrastra los botones a su lugar y toca Listo</span>
       <button id="edit-done-btn" class="btn-yellow">✓ LISTO</button>
     </div>
   </section>
 </main>
+<script src="./venganza.js"></script>
 <script src="./game.js"></script>
 </body>
 </html>
