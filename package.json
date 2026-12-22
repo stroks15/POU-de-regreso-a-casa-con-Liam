@@ -1,12 +1,13 @@
 {
   "name": "pou-de-regreso-a-casa-con-liam",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "private": true,
-  "description": "Pou de regreso a casa con Liam - juego HTML5 Canvas y Capacitor para Android",
+  "description": "Dos juegos en una app: Pou de regreso a casa con Liam y La venganza de Pou - HTML5 Canvas y Capacitor para Android",
   "scripts": {
     "start": "npx serve www",
     "cap:sync": "cap sync android",
-    "android:debug": "cd android && ./gradlew assembleDebug"
+    "android:debug": "cd android && ./gradlew assembleDebug",
+    "test": "node tests/run-tests.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",

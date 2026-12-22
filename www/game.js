@@ -111,7 +111,7 @@ const sb = (window.supabase && window.supabase.createClient && cfg.url && cfg.an
   ? window.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } })
   : null;
 
-let state = 'title';             // title | story | modeSelect | levelSelect | playing | levelComplete | paused | failed
+let state = 'selector';          // selector | title | story | modeSelect | levelSelect | playing | levelComplete | paused | failed | venganza
 let level = 0;                   // índice 0..23
 let score = SCORE_START;
 let totalScore = 0;
@@ -131,6 +131,8 @@ let starsCollected = 0;          // estrellas coleccionables recogidas en este n
 let squashT = 0;                 // 1 justo al aterrizar, decae a 0
 let walkPhase = 0;               // avanza con cada paso al caminar
 let celebrating = false;         // giro/salto de celebración al cruzar la puerta (Kids)
+let deflateT = 0;                // disco plano breve al desinflarse (estilo video)
+let levelStarsByLevel = new Array(LEVEL_COUNT).fill(0); // estrellitas guardadas por nivel
 let celebrateT = 0;              // segundos de celebración transcurridos
 // Reaparición tras reventar el globo: desde el último checkpoint.
 let pendingSpawn = null;
@@ -570,11 +572,15 @@ function loadProgress() {
     if (Number.isInteger(p.best)) best = Math.max(best, p.best);
     else if (Number.isInteger(p.high_score)) best = Math.max(best, p.high_score);
     if (Number.isInteger(p.total_time_played)) timePlayed = Math.max(0, p.total_time_played);
+    if (Array.isArray(p.levelStars)) {
+      levelStarsByLevel = Array.from({ length: LEVEL_COUNT }, (_, i) =>
+        clamp(Number.isInteger(p.levelStars[i]) ? p.levelStars[i] : 0, 0, 3));
+    }
   } catch (e) { /* progreso corrupto: se ignora */ }
 }
 function saveProgress() {
   const data = {
-    unlocked, totalScore, best,
+    unlocked, totalScore, best, levelStars: levelStarsByLevel.slice(),
     level_index: level, current_level: unlocked,
     high_score: best, total_time_played: Math.floor(timePlayed),
   };
@@ -754,7 +760,7 @@ function buildLevel(n, mode) {
       wood: [],
       rocks: [], enemies: [], fans: [], wheels: [], hazardStars: [], planks: [],
       house: { x: 710, platY: 470 },
-      hint: 'Arrow key to move and jump · Press Z to transform, floating on sky · Back home to complete!',
+      hint: 'Muévete con las flechas y salta · Pulsa FLOTAR (Z) para inflarte y subir · ¡Llega a la casa!',
     };
   }
   if (n === 2) {
@@ -830,6 +836,7 @@ const HAND_LEVELS = {
     plats: [[0, 640, 340, 80], [620, 640, 340, 80], [340, 700, 280, 20],
       [660, 420, 260, 44], [440, 540, 120, 20]],
     moving: [{ x: 560, y: 430, w: 120, h: 18, baseY: 430, amp: 50, speed: 0.9 }],
+    boxes: [{ x: 760, y: 596, w: 44, h: 44 }],
     spikes: [{ x: 380, y: 684, w: 200, h: 16 }],
     button: { x: 700, y: 632 },
     slopes: [{ x: 820, y: 600, w: 60, h: 40, dir: 1 }, { x: 880, y: 600, w: 60, h: 40, dir: -1 }],
@@ -840,10 +847,10 @@ const HAND_LEVELS = {
   7: {
     plats: [[0, 640, 300, 80], [640, 640, 320, 80], [300, 700, 340, 20],
       [620, 470, 300, 44], [380, 540, 140, 20]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 790, y: 596, w: 44, h: 44 }],
     moving: [{ x: 560, y: 380, w: 120, h: 18, baseY: 380, amp: 45, speed: 0.9 }],
     spikes: [{ x: 340, y: 684, w: 260, h: 16 }],
-    button: { x: 660, y: 462 },
+    button: { x: 700, y: 632 },
     planks: [{ x: 330, y: 330, w: 26, h: 180 }, { x: 590, y: 330, w: 26, h: 180 }],
     checkpoints: [{ x: 250, y: 592, w: 24, h: 48, baseY: 640, active: false }],
     house: { x: 770, platY: 470 },
@@ -865,7 +872,7 @@ const HAND_LEVELS = {
   },
   9: {
     plats: [[0, 640, 960, 80], [640, 400, 260, 44], [180, 540, 130, 20], [380, 470, 130, 20], [560, 340, 120, 20]],
-    boxes: [{ x: 300, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }],
+    boxes: [{ x: 300, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }, { x: 700, y: 596, w: 44, h: 44 }],
     moving: [
       { x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 70, speed: 0.8 },
       { x: 620, y: 300, w: 120, h: 18, baseY: 300, amp: 40, speed: 1.0 },
@@ -876,7 +883,7 @@ const HAND_LEVELS = {
   },
   10: {
     plats: [[0, 640, 960, 80], [660, 420, 260, 44], [200, 540, 140, 20], [420, 470, 140, 20]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 740, y: 596, w: 44, h: 44 }],
     moving: [{ x: 560, y: 330, w: 120, h: 18, baseY: 330, amp: 40, speed: 1.0 }],
     spikes: [{ x: 600, y: 624, w: 44, h: 16 }],
     button: { x: 680, y: 632 },
@@ -885,7 +892,7 @@ const HAND_LEVELS = {
   },
   11: {
     plats: [[0, 640, 960, 80], [660, 420, 260, 44], [300, 540, 130, 20], [480, 460, 130, 20]],
-    boxes: [{ x: 120, y: 596, w: 44, h: 44 }, { x: 120, y: 552, w: 44, h: 44 }],
+    boxes: [{ x: 120, y: 596, w: 44, h: 44 }, { x: 120, y: 552, w: 44, h: 44 }, { x: 700, y: 596, w: 44, h: 44 }],
     moving: [{ x: 350, y: 380, w: 120, h: 18, axis: 'x', baseX: 350, ampX: 60, speed: 0.8 }],
     planks: [{ x: 600, y: 300, w: 26, h: 180 }],
     spikes: [{ x: 560, y: 624, w: 44, h: 16 }],
@@ -903,7 +910,7 @@ const HAND_LEVELS = {
       { x: 700, y: 330, w: 120, h: 18, baseY: 330, amp: 40, speed: 1.0, color: 'blue' },
     ],
     enemies: [{ x: 450, y: 600, w: 44, h: 40, baseX: 450, range: 120, speed: 0.9 }],
-    spikes: [{ x: 700, y: 624, w: 44, h: 16 }],
+    spikes: [{ x: 360, y: 624, w: 44, h: 16 }],
     button: { x: 780, y: 632 },
     springs: [{ x: 880, y: 624, w: 44, h: 16, anim: 0 }],
     house: { x: 170, platY: 420 },
@@ -911,7 +918,7 @@ const HAND_LEVELS = {
   },
   13: {
     plats: [[0, 640, 960, 80], [300, 540, 200, 100], [660, 540, 260, 44], [120, 520, 130, 20]],
-    boxes: [{ x: 340, y: 496, w: 44, h: 44 }, { x: 390, y: 496, w: 44, h: 44 }],
+    boxes: [{ x: 340, y: 496, w: 44, h: 44 }, { x: 390, y: 496, w: 44, h: 44 }, { x: 700, y: 596, w: 44, h: 44 }],
     moving: [{ x: 520, y: 380, w: 120, h: 18, baseY: 380, amp: 50, speed: 0.9, color: 'blue' }],
     ceilings: [[700, 0, 44, 160]],
     spikes: [{ x: 560, y: 624, w: 44, h: 16 }],
@@ -928,7 +935,7 @@ const HAND_LEVELS = {
   14: {
     plats: [[0, 640, 320, 80], [600, 640, 360, 80], [320, 700, 280, 20],
       [660, 420, 260, 44], [420, 540, 120, 20]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 840, y: 596, w: 44, h: 44 }],
     moving: [{ x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 70, speed: 0.8, color: 'blue' }],
     hazardStars: [{ x: 520, y: 600, r: 20, color: 'brown' }, { x: 620, y: 600, r: 20, color: 'brown' }],
     spikes: [{ x: 340, y: 684, w: 240, h: 16 }],
@@ -939,7 +946,7 @@ const HAND_LEVELS = {
   },
   15: {
     plats: [[0, 640, 960, 80], [660, 420, 260, 44], [200, 540, 130, 20], [400, 470, 130, 20]],
-    boxes: [{ x: 300, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }],
+    boxes: [{ x: 300, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }, { x: 840, y: 596, w: 44, h: 44 }],
     moving: [
       { x: 560, y: 330, w: 120, h: 18, baseY: 330, amp: 40, speed: 1.0, color: 'blue' },
       { x: 250, y: 380, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8, color: 'orange' },
@@ -955,7 +962,7 @@ const HAND_LEVELS = {
   },
   16: {
     plats: [[0, 640, 960, 80], [660, 420, 260, 44], [200, 540, 140, 20], [420, 470, 140, 20]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 470, y: 426, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 470, y: 426, w: 44, h: 44 }, { x: 840, y: 596, w: 44, h: 44 }],
     moving: [{ x: 350, y: 360, w: 120, h: 18, axis: 'x', baseX: 350, ampX: 60, speed: 0.8, color: 'orange' }],
     fans: [{ x: 300, y: 584, w: 56, h: 56 }, { x: 520, y: 414, w: 56, h: 56 }],
     spikes: [{ x: 600, y: 624, w: 44, h: 16 }],
@@ -988,7 +995,7 @@ const HAND_LEVELS = {
   },
   19: {
     plats: [[0, 640, 320, 80], [620, 640, 340, 80], [320, 700, 300, 20], [660, 420, 260, 44]],
-    boxes: [{ x: 380, y: 656, w: 44, h: 44 }],
+    boxes: [{ x: 380, y: 656, w: 44, h: 44 }, { x: 780, y: 596, w: 44, h: 44 }],
     moving: [
       { x: 420, y: 520, w: 120, h: 18, baseY: 520, amp: 60, speed: 0.9 },
       { x: 250, y: 380, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8, color: 'blue' },
@@ -1007,7 +1014,7 @@ const HAND_LEVELS = {
   20: {
     plats: [[0, 640, 300, 80], [660, 640, 300, 80], [300, 700, 180, 20], [480, 700, 180, 20],
       [200, 540, 130, 20], [640, 540, 130, 20], [400, 300, 160, 44]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 700, y: 596, w: 44, h: 44 }],
     moving: [
       { x: 300, y: 380, w: 120, h: 18, axis: 'x', baseX: 300, ampX: 60, speed: 0.8, color: 'orange' },
       { x: 560, y: 380, w: 120, h: 18, axis: 'x', baseX: 560, ampX: 60, speed: 0.8, color: 'orange' },
@@ -1020,7 +1027,7 @@ const HAND_LEVELS = {
   },
   21: {
     plats: [[0, 640, 960, 80], [400, 300, 160, 44], [200, 540, 130, 20], [640, 540, 130, 20]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 720, y: 596, w: 44, h: 44 }],
     wheels: [{ cx: 480, cy: 520, r: 75, len: 150, angle: 0, speed: 0.5 }],
     enemies: [{ x: 650, y: 600, w: 44, h: 40, baseX: 650, range: 120, speed: 1.1 }],
     spikes: [{ x: 300, y: 624, w: 80, h: 16 }],
@@ -1033,6 +1040,7 @@ const HAND_LEVELS = {
     boxes: [
       { x: 380, y: 200, w: 44, h: 44, hanging: true },
       { x: 520, y: 200, w: 44, h: 44, hanging: true },
+      { x: 840, y: 596, w: 44, h: 44 },
     ],
     moving: [{ x: 250, y: 380, w: 120, h: 18, axis: 'x', baseX: 250, ampX: 60, speed: 0.8, color: 'orange' }],
     hazardStars: [{ x: 600, y: 600, r: 22, color: 'white' }],
@@ -1045,7 +1053,7 @@ const HAND_LEVELS = {
   },
   23: {
     plats: [[0, 640, 960, 80], [660, 400, 260, 44], [180, 540, 130, 20], [380, 470, 130, 20], [560, 340, 120, 20]],
-    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }],
+    boxes: [{ x: 150, y: 596, w: 44, h: 44 }, { x: 450, y: 426, w: 44, h: 44 }, { x: 880, y: 596, w: 44, h: 44 }],
     moving: [{ x: 560, y: 300, w: 120, h: 18, baseY: 300, amp: 40, speed: 1.0 }],
     fans: [{ x: 300, y: 584, w: 56, h: 56 }],
     enemies: [{ x: 500, y: 600, w: 44, h: 40, baseX: 500, range: 100, speed: 1.2 }],
@@ -1112,10 +1120,17 @@ function handLevel(n, kids, adult) {
   // compuerta se deriva de la puerta de la casita y queda abierta
   // una vez activada.
   const door = doorRect({ house });
+  const GATE_COLORS = [
+    { main: '#ffb400', dark: '#8a5a00', light: '#ffd77c' },  // amarillo
+    { main: '#e33d1e', dark: '#7a1500', light: '#ff9a7a' },  // rojo
+    { main: '#ff7f2a', dark: '#8a4d00', light: '#ffa860' },  // naranja
+    { main: '#2aa9f2', dark: '#1a4d7a', light: '#7ed0f7' },  // azul
+  ];
+  const gateColor = GATE_COLORS[n % GATE_COLORS.length];
   const button = (!kids && spec.button)
-    ? { x: spec.button.x, y: spec.button.y, w: 56, h: 8, pressed: false } : null;
+    ? { x: spec.button.x, y: spec.button.y, w: 56, h: 8, pressed: false, color: gateColor } : null;
   const gate = button
-    ? { x: door.x - 6, y: door.y, w: door.w + 12, h: door.h, open: false } : null;
+    ? { x: door.x - 6, y: door.y, w: door.w + 12, h: door.h, open: false, openT: 0, color: gateColor } : null;
   // ---- Elementos estilo Red Ball 4 (solo normal y adulto) ----
   let slopes = [], springs = [], stars = [], checkpoints = [], wood = [];
   if (!kids) {
@@ -1231,7 +1246,43 @@ function solidRects() {
   if (world.gate && !world.gate.open) {
     list.push({ x: world.gate.x, y: world.gate.y, w: world.gate.w, h: world.gate.h });
   }
+  // Regla del video (Normal y Adulto): las bases/plataformas, las
+  // móviles y los postes son SÓLIDOS por abajo, por los lados y por
+  // arriba. Flotando, Pou se frena bajo la base y debe rodear su
+  // borde; no la atraviesa. En Kids no se añaden: el apuntado sigue
+  // libre y ayudado, como hasta ahora.
+  if (gameMode !== 'kids') {
+    for (const p of world.plats) list.push({ x: p[0], y: p[1], w: p[2], h: p[3] });
+    for (const m of world.moving) list.push({ x: m.x, y: m.y, w: m.w, h: m.h });
+    for (const p of (world.planks || [])) list.push({ x: p.x, y: p.y, w: p.w, h: p.h });
+  }
   return list;
+}
+// Empuja a Pou fuera de cualquier sólido por el eje de menor
+// penetración (desliza bajo la base o contra el borde, sin daño).
+// Varias pasadas para esquinas y plataformas móviles que empujan.
+function resolveSolids() {
+  for (let pass = 0; pass < 3; pass++) {
+    let hit = false;
+    for (const s of solidRects()) {
+      if (!intersects(player, s)) continue;
+      hit = true;
+      const pl = player.x + player.w - s.x, pr = s.x + s.w - player.x;
+      const pu = player.y + player.h - s.y, pd = s.y + s.h - player.y;
+      const m = Math.min(pl, pr, pu, pd);
+      if (m === pl) { player.x = s.x - player.w; if (player.vx > 0) player.vx = 0; }
+      else if (m === pr) { player.x = s.x + s.w; if (player.vx < 0) player.vx = 0; }
+      else if (m === pu) { player.y = s.y - player.h; if (player.vy > 0) player.vy = 0; player.ground = true; }
+      else {
+        player.y = s.y + s.h;
+        if (player.vy < 0) player.vy = 0;
+        if (floatMode) squashT = Math.max(squashT, 0.8); // se aprieta contra la base
+      }
+      if (floatMode && (m === pl || m === pr)) squashT = Math.max(squashT, 0.6);
+      player.x = clamp(player.x, WALL, W - WALL - player.w);
+    }
+    if (!hit) break;
+  }
 }
 function allPlats(lv) {
   const extra = (lv.ceilings || []).concat(
@@ -1294,11 +1345,16 @@ function updateHintVisibility() {
   hint.classList.toggle('hidden', !show);
 }
 
+const REGRESO_SCREENS = ['selector-screen', 'title-screen', 'story-screen', 'mode-screen',
+  'levels-screen', 'complete-screen', 'fail-screen', 'pause-screen'];
 function showOnly(id) {
-  ['title-screen', 'story-screen', 'mode-screen', 'levels-screen', 'complete-screen', 'fail-screen', 'pause-screen']
-    .forEach(s => $(s).classList.toggle('hidden', s !== id));
-  if (!id) ['title-screen', 'story-screen', 'mode-screen', 'levels-screen', 'complete-screen', 'fail-screen', 'pause-screen']
-    .forEach(s => $(s).classList.add('hidden'));
+  REGRESO_SCREENS.forEach(s => $(s).classList.toggle('hidden', s !== id));
+  if (!id) REGRESO_SCREENS.forEach(s => $(s).classList.add('hidden'));
+  // En el selector y en La venganza se ocultan el HUD y los controles
+  // de Regreso a casa: son juegos totalmente separados.
+  const shell = document.getElementById('game-shell');
+  shell.classList.toggle('selector-mode', id === 'selector-screen');
+  if (id !== null) shell.classList.remove('venganza-mode');
   // Los ajustes y el emergente del giroscopio son independientes: se cierran al cambiar de pantalla.
   $('gyro-popup').classList.add('hidden');
   $('settings-screen').classList.add('hidden');
@@ -1307,6 +1363,24 @@ function showOnly(id) {
   updateHintVisibility();
 }
 function showTitle() { state = 'title'; running = false; showOnly('title-screen'); draw(); }
+// Selector de juego: siempre al abrir la app. Cada juego tiene sus
+// pantallas, su bucle y su guardado, sin mezclarse.
+function showSelector() {
+  state = 'selector'; running = false;
+  leftHeld = rightHeld = false;
+  Music.stop();
+  showOnly('selector-screen');
+  draw();
+}
+function chooseVenganza() {
+  state = 'venganza'; running = false;
+  leftHeld = rightHeld = false;
+  Music.stop();
+  showOnly(null);
+  document.getElementById('game-shell').classList.add('venganza-mode');
+  lockLandscape();
+  if (window.Venganza) window.Venganza.start(showSelector);
+}
 function showStory() { state = 'story'; showOnly('story-screen'); }
 function showMode() { state = 'modeSelect'; running = false; showOnly('mode-screen'); }
 function showLevels() {
@@ -1318,7 +1392,11 @@ function showLevels() {
   for (let i = 0; i < LEVEL_COUNT; i++) {
     const b = document.createElement('button');
     const isUnlocked = i < unlocked;
-    b.textContent = isUnlocked ? String(i + 1) : '🔒';
+    const st = levelStarsByLevel[i] || 0;
+    b.innerHTML = isUnlocked
+      ? '<span class="level-num">' + (i + 1) + '</span><span class="level-stars">' +
+        '★'.repeat(st) + '<i>' + '★'.repeat(3 - st) + '</i></span>'
+      : '🔒';
     b.className = isUnlocked ? (i + 1 < unlocked ? 'done' : '') : 'locked';
     b.disabled = !isUnlocked;
     b.setAttribute('aria-label', 'Nivel ' + (i + 1) + (isUnlocked ? '' : ' bloqueado'));
@@ -1352,12 +1430,18 @@ function resumeGame() {
   last = performance.now();
   requestAnimationFrame(loop);
 }
+function restartLevel() {
+  pendingSpawn = null;
+  startLevel(level);
+  showToast('Nivel reiniciado');
+}
 function starsFor(s) { return s >= 2000 ? 3 : s >= 1000 ? 2 : 1; }
 function completeLevel() {
   running = false;
   state = 'levelComplete';
   completedLevel = level;
   levelStars = starsFor(Math.floor(score));
+  levelStarsByLevel[level] = Math.max(levelStarsByLevel[level] || 0, levelStars);
   totalScore += Math.floor(score);
   best = Math.max(best, totalScore);
   unlocked = Math.max(unlocked, Math.min(LEVEL_COUNT, level + 2));
@@ -1474,6 +1558,7 @@ function setFloat(on) {
     showToast('¡No cabe el globo aquí! Vuelve a tu forma normal');
     return;
   }
+  if (!on && floatMode) deflateT = 1; // disco plano breve al desinflarse
   floatMode = !!on;
   applyPlayerSize();
   if (floatMode) { player.vy = FLOAT_RISE; }
@@ -1540,6 +1625,7 @@ function update(dt) {
   $('score').textContent = String(Math.floor(score));
   // La animación de aterrizaje (Kids) se va suavizando.
   squashT = Math.max(0, squashT - dt * 4);
+  deflateT = Math.max(0, deflateT - dt * 3.5);
   if (celebrating) celebrateT += dt;
 
   // Modo adulto: el viento cambia cada 3-6 s (dirección e intensidad).
@@ -1583,6 +1669,7 @@ function update(dt) {
   for (const e of world.enemies) {
     e.phase += dt * e.speed;
     e.x = e.baseX + Math.sin(e.phase) * e.range;
+    e.face = Math.cos(e.phase) >= 0 ? 1 : -1; // hacia donde patrulla el jabalí
   }
   // Ruedas de madera: giran despacio; si Pou está encima, gira con
   // ellas (se conserva su posición a lo largo del tablón y se apoya
@@ -1826,9 +1913,9 @@ function update(dt) {
     }
   }
   if (!floatMode && player.ground && !wasGround) {
-    // Aterrizaje: en Kids Pou se aplasta un instante (squash) y, si está
-    // celebrando, vuelve a saltar de alegría.
-    if (gameMode === 'kids') squashT = 1;
+    // Aterrizaje: Pou se aplasta un instante (squash; más marcado en
+    // Kids) y, si está celebrando, vuelve a saltar de alegría.
+    squashT = gameMode === 'kids' ? 1 : Math.max(squashT, 0.55);
     if (celebrating) {
       player.vy = -380; player.ground = false; player.groundPlat = null;
     }
@@ -1870,17 +1957,22 @@ function update(dt) {
   for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
   particles = particles.filter(q => q.life > 0);
 
-  // Sólidos extra (techos bajos y compuerta cerrada): si Pou los toca
-  // por el lado o por debajo, se le empuja hacia fuera por el eje menor.
-  for (const s of solidRects()) {
-    if (!intersects(player, s)) continue;
-    const pl = player.x + player.w - s.x, pr = s.x + s.w - player.x;
-    const pu = player.y + player.h - s.y, pd = s.y + s.h - player.y;
-    const m = Math.min(pl, pr, pu, pd);
-    if (m === pl) player.x = s.x - player.w;
-    else if (m === pr) player.x = s.x + s.w;
-    else if (m === pu) { player.y = s.y - player.h; player.vy = 0; player.ground = true; }
-    else { player.y = s.y + s.h; if (player.vy < 0) player.vy = 0; }
+  // Sólidos: muros, techos, compuerta cerrada y, en Normal/Adulto,
+  // todas las bases/plataformas y postes. Flotando no se atraviesa
+  // ninguna base: Pou se frena, desliza y rodea el borde (regla del
+  // video). En Kids las bases no bloquean el apuntado.
+  resolveSolids();
+  // Cajas y rocas también son sólidas por debajo para el globo (y al
+  // saltar): no se atraviesan desde abajo en Normal/Adulto.
+  if (gameMode !== 'kids' && player.vy < 0) {
+    const undersides = world.boxes.concat(world.rocks.map(r => rockRect(r)));
+    for (const b of undersides) {
+      if (!intersects(player, b)) continue;
+      if (player.y < b.y + b.h && player.y + player.h > b.y + b.h - 6) {
+        player.y = b.y + b.h; player.vy = 0;
+        if (floatMode) squashT = Math.max(squashT, 0.8);
+      }
+    }
   }
 
   // Estrellas coleccionables (normal y adulto): +150 al score y
@@ -1918,22 +2010,34 @@ function update(dt) {
     }
   }
 
-  // Botón pesado (modos normal y adulto): lo presiona Pou NORMAL o una
-  // caja encima. El globo no pesa y no lo activa. Al presionarse, la
-  // compuerta queda abierta para siempre en ese intento del nivel.
-  if (world.button && world.gate && !world.gate.open) {
+  // Botón y compuerta del mismo color (regla del video, Normal y
+  // Adulto): la compuerta SOLO permanece abierta mientras el botón
+  // está presionado. Lo presiona Pou en forma normal, una caja, una
+  // roca o el jabalí al pasar por encima. El globo no pesa: hay que
+  // dejar un peso sobre el botón y luego volar a la casa. Si el peso
+  // se quita, la compuerta se cierra (con aviso la primera vez).
+  if (world.button && world.gate) {
     const b = world.button;
     const zone = { x: b.x - 4, y: b.y - 14, w: b.w + 8, h: 16 };
-    const byBox = world.boxes.some(bx => intersects(bx, { x: b.x, y: b.y - 10, w: b.w, h: 12 }));
-    // La roca gris pesa: también presiona el botón si está encima.
-    const byRock = world.rocks.some(rk => intersects(rockRect(rk), { x: b.x, y: b.y - 10, w: b.w, h: 12 }));
+    const weightZone = { x: b.x, y: b.y - 10, w: b.w, h: 12 };
+    const byBox = world.boxes.some(bx => !bx.hanging && intersects(bx, weightZone));
+    const byRock = world.rocks.some(rk => intersects(rockRect(rk), weightZone));
+    const byBoar = world.enemies.some(e => intersects(e, weightZone));
     const byPou = !floatMode && intersects(player, zone);
-    if (byPou || byBox || byRock) {
-      world.button.pressed = true;
-      world.gate.open = true;
+    const pressed = byPou || byBox || byRock || byBoar;
+    if (pressed && !b.pressed) {
       Music.sfx('button');
-      showToast('¡Compuerta abierta!');
+      showToast(byPou && !byBox && !byRock && !byBoar
+        ? '¡Compuerta abierta! Deja una caja sobre el botón para que no se cierre'
+        : '¡Compuerta abierta!');
     }
+    if (!pressed && b.pressed && !world.gate.warned) {
+      world.gate.warned = true;
+      showToast('La compuerta se cerró: deja un peso sobre el botón');
+    }
+    b.pressed = pressed;
+    world.gate.open = pressed;
+    world.gate.openT = clamp((world.gate.openT || 0) + (pressed ? dt * 4 : -dt * 4), 0, 1);
   }
 
   // Pinchos (modos normal y adulto): el globo se revienta; Pou
@@ -2069,6 +2173,17 @@ function drawFullBackground(cw, ch, scale, ox, oy) {
       ctx.beginPath(); ctx.arc(x + r * 0.55, gy - 40 * scale + yOff, r * 0.62, 0, 7); ctx.fill();
     }
   };
+  // Pinos lejanos (siluetas triangulares, como el bosque del video).
+  ctx.fillStyle = '#2f7d4f';
+  for (let x = 10; x < cw + 90; x += 86) {
+    const ph = (74 + ((x * 13) % 29)) * scale;
+    ctx.beginPath();
+    ctx.moveTo(x, gy - ph); ctx.lineTo(x + 24 * scale, gy); ctx.lineTo(x - 24 * scale, gy);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(x, gy - ph - 22 * scale); ctx.lineTo(x + 16 * scale, gy - ph * 0.45);
+    ctx.lineTo(x - 16 * scale, gy - ph * 0.45); ctx.closePath(); ctx.fill();
+  }
   treeLayer('#8fd07e', '#7a5230', -14, 26, 130, 40);
   treeLayer('#4da34d', '#5e3a17', 0, 30, 170, 120);
   // Suelo y árboles a lo ancho, a la altura del suelo del mundo.
@@ -2141,11 +2256,25 @@ function drawWalls() {
   for (let xx = 6; xx < W - 6; xx += 16) ctx.fillRect(xx, 7, 6, 3);
 }
 function drawPlatform(x, y, w, h) {
-  // Colina estilo Red Ball 4: borde superior verde redondeado y tierra
-  // marrón con motas.
+  // Base de tierra estilo video: hierba verde arriba, tierra marrón
+  // con motas y piedritas, y sombra en los lados y por debajo para
+  // que se lea como bloque SÓLIDO que no se atraviesa flotando.
   const r = Math.min(10, h / 2, w / 2);
+  ctx.fillStyle = 'rgba(46,26,8,0.35)';
+  ctx.fillRect(x + 3, y + h - 2, w - 6, 7);                          // sombra bajo la base
   ctx.fillStyle = '#6b3f1d'; ctx.fillRect(x, y + 6, w, h);          // tierra
   ctx.fillStyle = '#a76a3c'; ctx.fillRect(x, y + 3, w, h - 3);
+  ctx.fillStyle = '#8a5a2b';
+  ctx.fillRect(x, y + 3, 5, h - 3); ctx.fillRect(x + w - 5, y + 3, 5, h - 3); // laterales
+  ctx.fillStyle = '#5e3a17'; ctx.fillRect(x, y + h - 5, w, 5);       // borde inferior oscuro
+  // Piedritas claras repartidas con semilla fija por plataforma.
+  const prnd = mulberry32(Math.floor(x * 3 + y * 7 + w));
+  ctx.fillStyle = '#c89a6a';
+  for (let i = 0; i < Math.floor(w / 46); i++) {
+    const px = x + 10 + prnd() * Math.max(8, w - 20);
+    const py = y + 18 + prnd() * Math.max(4, h - 26);
+    ctx.beginPath(); ctx.ellipse(px, py, 4 + prnd() * 3, 2.5 + prnd() * 2, 0, 0, 7); ctx.fill();
+  }
   ctx.fillStyle = '#5ec92e';                                        // hierba
   ctx.beginPath(); ctx.roundRect(x, y, w, 12, [r, r, 0, 0]); ctx.fill();
   // Briznas de hierba en el borde superior
@@ -2335,33 +2464,58 @@ function drawRock(r) {
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.beginPath(); ctx.ellipse(r.x - 9, r.y - 11, 7, 4, -0.5, 0, 7); ctx.fill();
 }
-// Enemigo naranja con pinchos (erizo): cuerpo redondo naranja con
-// púas, ojos enfadados y patitas. Patrulla de un lado a otro.
+// Jabalí/cerdito naranja con manchas (como el del video): patrulla,
+// empuja el ambiente y presiona el botón si pasa por encima. Tocar
+// a Pou lo hace reaparecer; al globo lo revienta.
 function drawEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
-  ctx.fillStyle = '#8a4d00';
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const x0 = cx + Math.cos(a) * (e.w / 2 - 2), y0 = cy + Math.sin(a) * (e.h / 2 - 2);
-    const x1 = cx + Math.cos(a - 0.12) * (e.w / 2 + 7), y1 = cy + Math.sin(a - 0.12) * (e.h / 2 + 7);
-    const x2 = cx + Math.cos(a + 0.12) * (e.w / 2 + 7), y2 = cy + Math.sin(a + 0.12) * (e.h / 2 + 7);
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineTo(x2, y2); ctx.closePath(); ctx.fill();
-  }
-  ctx.fillStyle = '#ff8c1a';
-  ctx.beginPath(); ctx.arc(cx, cy, e.w / 2 - 2, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#b25a0d'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(cx - 7, cy - 4, 5, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx + 7, cy - 4, 5, 0, 7); ctx.fill();
-  ctx.fillStyle = '#111';
-  ctx.beginPath(); ctx.arc(cx - 6, cy - 3, 2.5, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.arc(cx + 8, cy - 3, 2.5, 0, 7); ctx.fill();
-  ctx.strokeStyle = '#7a1500'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-  ctx.beginPath(); ctx.moveTo(cx - 12, cy - 11); ctx.lineTo(cx - 3, cy - 8); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(cx + 12, cy - 11); ctx.lineTo(cx + 3, cy - 8); ctx.stroke();
+  const face = e.face || 1;
+  const trot = Math.sin(elapsed * 10 + (e.phase || 0) * 4) * 3;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(face, 1);
+  // Patitas trotando.
   ctx.fillStyle = '#b25a0d';
-  ctx.beginPath(); ctx.ellipse(cx - 9, cy + e.h / 2 - 2, 5, 3, 0, 0, 7); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(cx + 9, cy + e.h / 2 - 2, 5, 3, 0, 0, 7); ctx.fill();
+  for (const [lx, ph] of [[-13, 0], [-5, 1], [7, 1], [15, 0]]) {
+    ctx.fillRect(lx - 2.5, e.h / 2 - 9 + (ph ? trot : -trot) * 0.4, 5, 9);
+  }
+  // Cola enroscada.
+  ctx.strokeStyle = '#b25a0d'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(-e.w / 2 - 2, -4, 5, 0.4, 5.2); ctx.stroke();
+  // Cuerpo ovalado naranja.
+  const g = ctx.createLinearGradient(0, -e.h / 2, 0, e.h / 2);
+  g.addColorStop(0, '#ffa040'); g.addColorStop(1, '#f07d12');
+  ctx.fillStyle = g; ctx.strokeStyle = '#b25a0d'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, 0, e.w / 2, e.h / 2 - 4, 0, 0, 7); ctx.fill(); ctx.stroke();
+  // Manchas.
+  ctx.fillStyle = '#c25a10';
+  ctx.beginPath(); ctx.ellipse(-9, -5, 7, 5, 0.4, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(4, 5, 6, 4, -0.3, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-16, 6, 4.5, 3.5, 0, 0, 7); ctx.fill();
+  // Oreja y cresta de cerdas.
+  ctx.fillStyle = '#f07d12'; ctx.strokeStyle = '#b25a0d';
+  ctx.beginPath(); ctx.moveTo(8, -e.h / 2 + 4); ctx.lineTo(14, -e.h / 2 - 5); ctx.lineTo(18, -e.h / 2 + 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#8a4d00'; ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++) {
+    const bx = -12 + i * 6;
+    ctx.beginPath(); ctx.moveTo(bx, -e.h / 2 + 3); ctx.lineTo(bx - 2, -e.h / 2 - 4); ctx.stroke();
+  }
+  // Hocico con fosas y colmillo.
+  ctx.fillStyle = '#ffb37a'; ctx.strokeStyle = '#b25a0d'; ctx.lineWidth = 1.8;
+  ctx.beginPath(); ctx.ellipse(e.w / 2 - 3, 3, 8, 7, 0, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#8a4d00';
+  ctx.beginPath(); ctx.arc(e.w / 2 - 1, 1, 1.7, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(e.w / 2 - 1, 6, 1.7, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fff8ec';
+  ctx.beginPath(); ctx.moveTo(e.w / 2 - 8, 8); ctx.lineTo(e.w / 2 - 5, 1); ctx.lineTo(e.w / 2 - 2, 8); ctx.closePath(); ctx.fill();
+  // Ojo enfadado.
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(11, -7, 5, 0, 7); ctx.fill();
+  ctx.fillStyle = '#111';
+  ctx.beginPath(); ctx.arc(13, -6, 2.5, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#7a1500'; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(4, -13); ctx.lineTo(16, -10); ctx.stroke();
+  ctx.restore();
 }
 // Ventilador azul: cuadro azul con aspas que giran y rejilla.
 function drawFan(f) {
@@ -2438,25 +2592,39 @@ function drawHazardStar(hs) {
   drawStarShape(cx, cy, hs.r - 4); ctx.fill();
 }
 function drawHouse(hx, platY) {
-  // Casita de perro de madera, estilo video original: paredes beige,
-  // tejado triangular marrón y puerta en arco. La puerta (doorRect)
-  // es la zona que completa el nivel.
+  // Casita estilo video: paredes crema, tejado rojo, ventanita
+  // redonda y puerta en arco. La puerta (doorRect) completa el nivel.
   const d = doorRect(world);
-  // Paredes beige con tablones verticales.
-  ctx.fillStyle = '#f1d29a'; ctx.fillRect(hx - 45, platY - 52, 90, 52);
+  // Paredes crema con tablones verticales suaves.
+  ctx.fillStyle = '#fdf3d8'; ctx.fillRect(hx - 45, platY - 52, 90, 52);
   ctx.strokeStyle = '#c8a06a'; ctx.lineWidth = 2; ctx.strokeRect(hx - 45, platY - 52, 90, 52);
-  ctx.strokeStyle = '#d9b47c'; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#ecd9ae'; ctx.lineWidth = 1.5;
   for (let x = hx - 30; x <= hx + 30; x += 15) {
     ctx.beginPath(); ctx.moveTo(x, platY - 52); ctx.lineTo(x, platY); ctx.stroke();
   }
-  // Tejado triangular marrón.
-  ctx.fillStyle = '#8a5a2b';
+  // Ventanita redonda con luz cálida, a un lado de la puerta.
+  ctx.fillStyle = '#ffe9a8'; ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(hx + 28, platY - 34, 9, 0, 7); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = '#c8a06a'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(hx + 19, platY - 34); ctx.lineTo(hx + 37, platY - 34); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(hx + 28, platY - 43); ctx.lineTo(hx + 28, platY - 25); ctx.stroke();
+  // Tejado triangular rojo.
+  ctx.fillStyle = '#d63c2a';
   ctx.beginPath(); ctx.moveTo(hx - 56, platY - 50); ctx.lineTo(hx, platY - 92); ctx.lineTo(hx + 56, platY - 50); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#5e3a17'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.strokeStyle = '#8a1f10'; ctx.lineWidth = 3; ctx.stroke();
   // Tejas del tejado.
-  ctx.strokeStyle = '#6b3f1d'; ctx.lineWidth = 2;
+  ctx.strokeStyle = '#a82c1c'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(hx - 34, platY - 66); ctx.lineTo(hx + 34, platY - 66); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(hx - 18, platY - 79); ctx.lineTo(hx + 18, platY - 79); ctx.stroke();
+  // Flores junto a la puerta.
+  for (const fx of [hx - 38, hx + 40]) {
+    ctx.strokeStyle = '#2f7d32'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(fx, platY); ctx.lineTo(fx, platY - 9); ctx.stroke();
+    ctx.fillStyle = '#ff6b9d';
+    ctx.beginPath(); ctx.arc(fx, platY - 12, 4, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd93b';
+    ctx.beginPath(); ctx.arc(fx, platY - 12, 1.8, 0, 7); ctx.fill();
+  }
   // Puerta en arco (marrón oscuro) con pomo dorado.
   ctx.fillStyle = '#6b4423';
   ctx.beginPath();
@@ -2485,21 +2653,29 @@ function drawSpikes() {
 function drawButton() {
   const b = world.button;
   if (!b) return;
+  const c = b.color || { main: '#ff7f2a', dark: '#8a4d00', light: '#ffd77c' };
   const y = b.pressed ? b.y + 3 : b.y;
-  ctx.fillStyle = b.pressed ? '#e06400' : '#ff7f2a';
-  ctx.strokeStyle = '#8a4d00'; ctx.lineWidth = 2;
+  ctx.fillStyle = b.pressed ? c.dark : c.main;
+  ctx.strokeStyle = c.dark; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.roundRect(b.x, y, b.w, b.pressed ? 5 : 8, 4); ctx.fill(); ctx.stroke();
-  ctx.fillStyle = '#ffd77c';
+  ctx.fillStyle = c.light;
   ctx.beginPath(); ctx.arc(b.x + b.w / 2, y + (b.pressed ? 2.5 : 4), 2, 0, 7); ctx.fill();
 }
 function drawGate() {
   const gt = world.gate;
-  if (!gt || gt.open) return;
-  ctx.fillStyle = '#b83e36'; ctx.fillRect(gt.x, gt.y, gt.w, gt.h);
-  ctx.fillStyle = '#ffd77c';
+  if (!gt || (gt.openT || 0) >= 1) return;
+  const c = gt.color || { main: '#e33d1e', dark: '#7a1500', light: '#ffd77c' };
+  // Barras del mismo color que el botón; suben al abrirse.
+  const lift = (gt.openT || 0) * gt.h;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(gt.x - 2, gt.y - 2, gt.w + 4, gt.h + 2); ctx.clip();
+  ctx.translate(0, -lift);
+  ctx.fillStyle = c.main; ctx.fillRect(gt.x, gt.y, gt.w, gt.h);
+  ctx.fillStyle = c.light;
   for (let y = gt.y + 6; y < gt.y + gt.h; y += 16) ctx.fillRect(gt.x + 4, y, gt.w - 8, 6);
-  ctx.strokeStyle = '#7a1500'; ctx.lineWidth = 2;
+  ctx.strokeStyle = c.dark; ctx.lineWidth = 2;
   ctx.strokeRect(gt.x + 1, gt.y + 1, gt.w - 2, gt.h - 2);
+  ctx.restore();
 }
 function drawPou() {
   // Diseño de la foto de referencia (sin fondo): cuerpo beige en forma
@@ -2525,6 +2701,8 @@ function drawPou() {
       const s = Math.sin(frame * 0.14) * 0.06;
       ctx.scale(1 - s, 1 + s);
     }
+    // Apretado contra una base: se deforma un poco, sin daño.
+    if (squashT > 0) ctx.scale(1 + 0.12 * squashT, 1 - 0.12 * squashT);
     const g = ctx.createRadialGradient(-8, -10, 3, 0, 0, 30);
     g.addColorStop(0, '#f2c79b'); g.addColorStop(0.7, '#e8b183'); g.addColorStop(1, '#d99b66');
     ctx.fillStyle = g;
@@ -2553,7 +2731,10 @@ function drawPou() {
     } else {
       const squash = player.ground ? Math.sin(frame * 0.16) * 0.03 : 0;
       sx = 1 + squash; sy = 1 - squash;
+      if (squashT > 0) { sx += 0.14 * squashT; sy -= 0.14 * squashT; }
     }
+    // Disco plano breve justo al desinflarse, como en el video.
+    if (deflateT > 0) { sx *= 1 + 0.38 * deflateT; sy *= 1 - 0.45 * deflateT; }
     ctx.scale(sx, sy);
     // Pies (detrás del cuerpo).
     ctx.fillStyle = '#dfa878';
@@ -2800,7 +2981,16 @@ $('float-btn').addEventListener('pointerdown', e => {
 });
 
 /* ---------- Botones de pantallas ---------- */
-/* Flujo: Título → Modo → Historia → Niveles. */
+/* Flujo: Selector de juego → (Regreso: Título → Modo → Historia →
+   Niveles) o (La venganza de Pou, juego separado). */
+$('choose-regreso-btn').addEventListener('click', () => { lockLandscape(); showTitle(); });
+$('choose-venganza-btn').addEventListener('click', chooseVenganza);
+$('title-selector-btn').addEventListener('click', showSelector);
+$('pause-selector-btn').addEventListener('click', showSelector);
+$('pause-restart-btn').addEventListener('click', restartLevel);
+$('restart-btn').addEventListener('click', () => {
+  if (state === 'playing' || state === 'paused') restartLevel();
+});
 $('play-btn').addEventListener('click', () => {
   Music.start(); requestGyroPermission(); lockLandscape(); showMode();
 });
@@ -2840,6 +3030,7 @@ $('reset-layout-btn').addEventListener('click', resetBtnLayout);
 
 /* ---------- Teclado (flechas + Z; X es alias) ---------- */
 window.addEventListener('keydown', e => {
+  if (state === 'selector' || state === 'venganza') return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
   if (e.repeat) return;
   if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = true;
@@ -2853,6 +3044,7 @@ window.addEventListener('keydown', e => {
   if (state === 'title' && e.key === 'Enter') showMode();
 });
 window.addEventListener('keyup', e => {
+  if (state === 'selector' || state === 'venganza') return;
   if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = false;
   if (e.key === 'ArrowRight' || e.key === 'd') rightHeld = false;
 });
@@ -2895,7 +3087,7 @@ setupJoystick();
 setupKidsPointing();
 for (const d of BTN_DEFS) setupEditDrag(d.id);
 setupLevel(0);
-showTitle();
+showSelector();
 lockLandscape(); // intentar el bloqueo nativo desde la carga
 resize();
 updateLandscapeMode();
@@ -2946,7 +3138,8 @@ window.POU_TEST = {
   updateHintVisibility,
   // Modos Normal/Kids/Adulto y apuntado (para pruebas)
   get gameMode() { return gameMode; },
-  setGameMode, showMode, showLevels, showStory, showTitle,
+  setGameMode, showMode, showLevels, showStory, showTitle, showSelector, chooseVenganza, restartLevel,
+  get levelStarsByLevel() { return levelStarsByLevel.slice(); },
   get airLeft() { return airLeft; },
   setAir(v) { airLeft = clamp(v, 0, AIR_MAX); updateAirHud(); },
   get wind() { return { ...wind }; },
