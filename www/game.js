@@ -65,6 +65,19 @@
 const $ = id => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const intersects = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+// Zona muerta con reescalado (skill input-systems): dentro de la zona
+// no hay movimiento y justo fuera empieza desde 0, sin salto brusco.
+function applyDeadzone(v, dead) {
+  const d = dead === undefined ? 0.12 : dead;
+  const a = Math.abs(v);
+  if (a <= d) return 0;
+  return Math.sign(v) * Math.min(1, (a - d) / (1 - d));
+}
+// Accesibilidad: si el sistema pide movimiento reducido, sin sacudida
+// de pantalla ni partículas decorativas.
+const REDUCED_MOTION = typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 function mulberry32(seed) {
   let t = seed >>> 0;
   return () => {
@@ -102,6 +115,16 @@ const WALL = 24;                 // grosor de los muros de borde del nivel (esti
 const FAN_LIFT = -320;           // impulso vertical del ventilador azul
 const FAN_RANGE = 200;           // altura de la columna de aire del ventilador
 const ENEMY_W = 44, ENEMY_H = 40; // tamaño del enemigo naranja con pinchos
+// Sensación de plataforma (skills platformer + physics-tuning):
+const COYOTE_TIME = 0.10;        // gracia para saltar tras salir de un borde
+const JUMP_BUFFER_TIME = 0.12;   // pulsación anticipada que salta al aterrizar
+const JUMP_CUT = 0.45;           // soltar pronto = salto corto (altura variable)
+const FALL_GRAVITY_MULT = 1.35;  // caer un poco más rápido que subir
+const APEX_HANG_MULT = 0.55;     // gravedad suave cerca de la cima si se mantiene
+const GROUND_ACCEL = 2600;       // px/s² para llegar a la velocidad de caminar
+const GROUND_FRICTION = 3200;    // px/s² para frenar al soltar la dirección
+const FIXED_DT = 1 / 60;         // paso fijo de simulación (independiente de Hz)
+const MAX_STEPS = 4;             // tope de pasos por frame (sin espiral de muerte)
 
 /* ---------- Estado ---------- */
 const canvas = $('game');
@@ -115,7 +138,8 @@ let state = 'selector';          // selector | title | story | modeSelect | leve
 let level = 0;                   // índice 0..23
 let score = SCORE_START;
 let totalScore = 0;
-let best = +(localStorage.getItem('pou-best') || 0);
+let best = 0;
+try { const b0 = parseInt(localStorage.getItem('pou-best'), 10); if (Number.isFinite(b0) && b0 > 0) best = b0; } catch (e) {}
 let unlocked = 1;                // niveles desbloqueados (1..24)
 let timePlayed = 0;
 let running = false, last = 0, frame = 0, elapsed = 0;
@@ -136,6 +160,32 @@ let levelStarsByLevel = new Array(LEVEL_COUNT).fill(0); // estrellitas guardadas
 let celebrateT = 0;              // segundos de celebración transcurridos
 // Reaparición tras reventar el globo: desde el último checkpoint.
 let pendingSpawn = null;
+// Sensación de salto y feedback (skills platformer + game-feel).
+let coyoteT = 0;                 // tiempo de gracia restante tras el borde
+let jumpBufferT = 0;             // pulsación de salto guardada antes de aterrizar
+let jumpHeld = false;            // botón/tecla de salto mantenido
+let jumpCutDone = true;          // el corte de altura ya se aplicó en este salto
+let trauma = 0;                  // sacudida de pantalla 0..1 (decae sola)
+let shakeOn = true;              // ajuste del jugador (se guarda)
+try { shakeOn = localStorage.getItem('pou-shake') !== '0'; } catch (e) {}
+let stepAcc = 0;                 // acumulador del paso fijo
+let scoreEl = null, lastScoreShown = -1; // HUD sin tocar el DOM cada frame
+function addTrauma(amount) {
+  if (!shakeOn || REDUCED_MOTION) return;
+  trauma = Math.min(1, trauma + amount);
+}
+function emitDust(x, y, n, spread) {
+  if (REDUCED_MOTION) return;
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      x: x + (Math.random() - 0.5) * 30, y: y - 2,
+      vx: (Math.random() - 0.5) * (spread || 130), vy: -15 - Math.random() * 45,
+      life: 0.35 + Math.random() * 0.3, max: 0.65, size: 2 + Math.random() * 3,
+      dust: true,
+    });
+  }
+  if (particles.length > 90) particles.splice(0, particles.length - 90);
+}
 
 /* ---------- Modo de juego: 'normal' | 'kids' | 'adult' ---------- */
 let gameMode = 'normal';
@@ -561,29 +611,59 @@ function setupKidsPointing() {
 }
 
 /* ---------- Progreso (localStorage, claves preservadas) ---------- */
-function loadProgress() {
+// Guardado versionado con respaldo (skill save-systems): la v1 no
+// llevaba campo `version` (guardados ya en teléfonos); la v2 lo
+// añade sin cambiar el resto, así que la migración es solo leerlo.
+// Antes de sobrescribir se copia el guardado anterior a
+// 'pou-progress-bak' y si el principal está corrupto se lee el
+// respaldo. Un guardado de una versión futura no se toca.
+const SAVE_VERSION = 2;
+let progressFromNewer = false;
+function parseProgress(raw) {
+  if (!raw) return null;
   try {
-    const p = JSON.parse(localStorage.getItem('pou-progress') || 'null');
-    if (!p) return;
-    // Formato nuevo: {unlocked, totalScore, best}
-    if (Number.isInteger(p.unlocked)) unlocked = clamp(p.unlocked, 1, LEVEL_COUNT);
-    else if (Number.isInteger(p.current_level)) unlocked = clamp(p.current_level, 1, LEVEL_COUNT);
-    if (Number.isInteger(p.totalScore)) totalScore = Math.max(0, p.totalScore);
-    if (Number.isInteger(p.best)) best = Math.max(best, p.best);
-    else if (Number.isInteger(p.high_score)) best = Math.max(best, p.high_score);
-    if (Number.isInteger(p.total_time_played)) timePlayed = Math.max(0, p.total_time_played);
-    if (Array.isArray(p.levelStars)) {
-      levelStarsByLevel = Array.from({ length: LEVEL_COUNT }, (_, i) =>
-        clamp(Number.isInteger(p.levelStars[i]) ? p.levelStars[i] : 0, 0, 3));
-    }
-  } catch (e) { /* progreso corrupto: se ignora */ }
+    const p = JSON.parse(raw);
+    return (p && typeof p === 'object' && !Array.isArray(p)) ? p : null;
+  } catch (e) { return null; }
+}
+function loadProgress() {
+  progressFromNewer = false;
+  let p = null;
+  try { p = parseProgress(localStorage.getItem('pou-progress')); } catch (e) {}
+  if (!p) {
+    try { p = parseProgress(localStorage.getItem('pou-progress-bak')); } catch (e) {}
+  }
+  if (!p) return;
+  const v = Number.isInteger(p.version) ? p.version : 1;
+  if (v > SAVE_VERSION) {
+    // Guardado de una versión más nueva del juego: no adivinar ni
+    // sobrescribirlo; se juega con valores por defecto esta sesión.
+    progressFromNewer = true;
+    return;
+  }
+  if (Number.isInteger(p.unlocked)) unlocked = clamp(p.unlocked, 1, LEVEL_COUNT);
+  else if (Number.isInteger(p.current_level)) unlocked = clamp(p.current_level, 1, LEVEL_COUNT);
+  if (Number.isInteger(p.totalScore)) totalScore = Math.max(0, p.totalScore);
+  if (Number.isInteger(p.best)) best = Math.max(best, p.best);
+  else if (Number.isInteger(p.high_score)) best = Math.max(best, p.high_score);
+  if (Number.isInteger(p.total_time_played)) timePlayed = Math.max(0, p.total_time_played);
+  if (Array.isArray(p.levelStars)) {
+    levelStarsByLevel = Array.from({ length: LEVEL_COUNT }, (_, i) =>
+      clamp(Number.isInteger(p.levelStars[i]) ? p.levelStars[i] : 0, 0, 3));
+  }
 }
 function saveProgress() {
+  if (progressFromNewer) return; // no pisar un guardado más nuevo
   const data = {
+    version: SAVE_VERSION,
     unlocked, totalScore, best, levelStars: levelStarsByLevel.slice(),
     level_index: level, current_level: unlocked,
     high_score: best, total_time_played: Math.floor(timePlayed),
   };
+  try {
+    const prev = localStorage.getItem('pou-progress');
+    if (prev && parseProgress(prev)) localStorage.setItem('pou-progress-bak', prev);
+  } catch (e) {}
   try { localStorage.setItem('pou-progress', JSON.stringify(data)); } catch (e) {}
   if (best > 0) { try { localStorage.setItem('pou-best', String(best)); } catch (e) {} }
   syncSupabase(data);
@@ -1262,9 +1342,10 @@ function solidRects() {
 // penetración (desliza bajo la base o contra el borde, sin daño).
 // Varias pasadas para esquinas y plataformas móviles que empujan.
 function resolveSolids() {
+  const solids = solidRects();
   for (let pass = 0; pass < 3; pass++) {
     let hit = false;
-    for (const s of solidRects()) {
+    for (const s of solids) {
       if (!intersects(player, s)) continue;
       hit = true;
       const pl = player.x + player.w - s.x, pr = s.x + s.w - player.x;
@@ -1273,7 +1354,13 @@ function resolveSolids() {
       if (m === pl) { player.x = s.x - player.w; if (player.vx > 0) player.vx = 0; }
       else if (m === pr) { player.x = s.x + s.w; if (player.vx < 0) player.vx = 0; }
       else if (m === pu) { player.y = s.y - player.h; if (player.vy > 0) player.vy = 0; player.ground = true; }
-      else {
+      else if (Math.min(pl, pr) <= 12 && player.vy < 0) {
+        // Corrección de esquina (skill platformer): si solo roza el
+        // borde de la base al subir, se desliza hacia fuera y sigue
+        // subiendo en vez de frenarse en seco. Bajo el centro de la
+        // base no aplica: ahí Pou se aprieta y debe rodear el borde.
+        player.x = pl < pr ? s.x - player.w : s.x + s.w;
+      } else {
         player.y = s.y + s.h;
         if (player.vy < 0) player.vy = 0;
         if (floatMode) squashT = Math.max(squashT, 0.8); // se aprieta contra la base
@@ -1284,10 +1371,28 @@ function resolveSolids() {
     if (!hit) break;
   }
 }
+// Plataformas de apoyo sin asignar arrays nuevos cada frame: la
+// lista y los rects de móviles/compuerta se reutilizan (los que
+// llaman solo la recorren en el momento, no la guardan).
 function allPlats(lv) {
-  const extra = (lv.ceilings || []).concat(
-    (lv.gate && !lv.gate.open) ? [[lv.gate.x, lv.gate.y, lv.gate.w, lv.gate.h]] : []);
-  return lv.plats.concat(lv.moving.map(m => [m.x, m.y, m.w, m.h])).concat(extra);
+  let cache = lv._allPlats;
+  if (!cache) cache = lv._allPlats = { list: [], moving: [], gate: [0, 0, 0, 0] };
+  const list = cache.list;
+  list.length = 0;
+  for (const p of lv.plats) list.push(p);
+  for (let i = 0; i < lv.moving.length; i++) {
+    const m = lv.moving[i];
+    const r = cache.moving[i] || (cache.moving[i] = [0, 0, 0, 0]);
+    r[0] = m.x; r[1] = m.y; r[2] = m.w; r[3] = m.h;
+    list.push(r);
+  }
+  for (const c of (lv.ceilings || [])) list.push(c);
+  if (lv.gate && !lv.gate.open) {
+    const r = cache.gate;
+    r[0] = lv.gate.x; r[1] = lv.gate.y; r[2] = lv.gate.w; r[3] = lv.gate.h;
+    list.push(r);
+  }
+  return list;
 }
 
 /* ---------- Setup / flujo ---------- */
@@ -1313,6 +1418,7 @@ function setupLevel(idx) {
   score = SCORE_START;
   starsCollected = 0;
   squashT = 0; walkPhase = 0;
+  coyoteT = 0; jumpBufferT = 0; jumpHeld = false; jumpCutDone = true; trauma = 0;
   celebrating = false; celebrateT = 0;
   floatMode = false;
   leftHeld = rightHeld = false;
@@ -1328,6 +1434,9 @@ function setupLevel(idx) {
   $('level-label').textContent = String(idx + 1);
   $('score').textContent = String(score);
   const hint = $('hint-bar');
+  if (gameMode !== 'kids' && idx < 8 && world.button && world.gate && !world.hint) {
+    world.hint = 'La compuerta solo se queda abierta con peso sobre el botón del mismo color: empuja una caja encima y luego flota a la casa';
+  }
   if (gameMode === 'kids' && idx === 0) {
     hint.textContent = '¡Toca la pantalla! Apunta arriba para flotar y abajo para caminar hasta la casa';
   } else if (world.hint) { hint.textContent = world.hint; }
@@ -1413,6 +1522,7 @@ function startLevel(idx) {
   gyroCalibrated = false; // la postura neutra se toma del primer evento de giroscopio del nivel
   applyControlMode();
   running = true;
+  stepAcc = 0;
   last = performance.now();
   requestAnimationFrame(loop);
   maybeShowGyroPopup(); // si el giroscopio ya se detectó antes de empezar
@@ -1427,6 +1537,7 @@ function resumeGame() {
   state = 'playing';
   showOnly(null);
   running = true;
+  stepAcc = 0;
   last = performance.now();
   requestAnimationFrame(loop);
 }
@@ -1511,12 +1622,35 @@ function drawCompletePou() {
 }
 
 /* ---------- Física ---------- */
+function doJump() {
+  player.vy = JUMP_VY; player.ground = false; player.groundPlat = null;
+  coyoteT = 0; jumpBufferT = 0; jumpCutDone = false;
+  Music.sfx('jump');
+  emitDust(player.x + player.w / 2, player.y + player.h, 5, 90);
+}
 function jump() {
   if (state !== 'playing' || !running || floatMode) return;
-  if (player.ground) {
-    player.vy = JUMP_VY; player.ground = false; player.groundPlat = null;
-    Music.sfx('jump');
+  jumpHeld = true;
+  // En el suelo o dentro de la gracia tras el borde: salta ya. En el
+  // aire: guarda la pulsación y salta en cuanto aterrice (buffer).
+  if (player.ground || coyoteT > 0) doJump();
+  else jumpBufferT = JUMP_BUFFER_TIME;
+}
+function releaseJump() {
+  jumpHeld = false;
+  // Altura variable: soltar pronto recorta la subida (salto corto).
+  if (!jumpCutDone && player && !floatMode && player.vy < 0) {
+    player.vy *= JUMP_CUT;
+    jumpCutDone = true;
   }
+}
+// Gravedad de Pou: caída algo más rápida y cima suave si se mantiene
+// el salto (apex hang). La altura máxima del salto no cambia.
+function gravityStep(dt) {
+  let g = GRAVITY;
+  if (player.vy > 0) g *= FALL_GRAVITY_MULT;
+  else if (jumpHeld && Math.abs(player.vy) < 110) g *= APEX_HANG_MULT;
+  player.vy = Math.min(player.vy + g * dt, 760);
 }
 /* ---------- Tamaño de Pou según la forma (límite del globo) ---------- */
 // Al inflarse como globo (modos normal y adulto) Pou crece de 40x52
@@ -1560,6 +1694,7 @@ function setFloat(on) {
   }
   if (!on && floatMode) deflateT = 1; // disco plano breve al desinflarse
   floatMode = !!on;
+  if (floatMode) { jumpBufferT = 0; coyoteT = 0; }
   applyPlayerSize();
   if (floatMode) { player.vy = FLOAT_RISE; }
   else if (player.vy < 0) { player.vy = 0; }
@@ -1570,6 +1705,8 @@ function toggleFloat() { setFloat(!floatMode); }
    El reintento vuelve a empezar en el último checkpoint tocado. */
 function burstBalloon() {
   Music.sfx('burst');
+  addTrauma(0.5);
+  jumpBufferT = 0; coyoteT = 0;
   pendingSpawn = (world && world.respawn) ? { ...world.respawn, level } : null;
   running = false;
   state = 'failed';
@@ -1602,6 +1739,8 @@ function respawn() {
   const sp = (world && world.respawn) || world.spawn;
   player.x = sp.x; player.y = sp.y;
   player.vx = 0; player.vy = 0;
+  jumpBufferT = 0; coyoteT = 0;
+  addTrauma(0.28);
   setFloat(false);
   score = Math.max(0, score - FALL_PENALTY);
   showToast('¡Pou cayó! Vuelve a intentarlo (−' + FALL_PENALTY + ')');
@@ -1622,7 +1761,15 @@ function update(dt) {
   const decay = gameMode === 'adult' ? SCORE_DECAY_ADULT : SCORE_DECAY;
   // Durante la celebración de Kids el score no baja.
   if (!celebrating) score = Math.max(0, score - decay * dt);
-  $('score').textContent = String(Math.floor(score));
+  const shownScore = Math.floor(score);
+  if (shownScore !== lastScoreShown) {
+    lastScoreShown = shownScore;
+    if (!scoreEl) scoreEl = $('score');
+    if (scoreEl) scoreEl.textContent = String(shownScore);
+  }
+  coyoteT = Math.max(0, coyoteT - dt);
+  jumpBufferT = Math.max(0, jumpBufferT - dt);
+  trauma = Math.max(0, trauma - dt * 1.6);
   // La animación de aterrizaje (Kids) se va suavizando.
   squashT = Math.max(0, squashT - dt * 4);
   deflateT = Math.max(0, deflateT - dt * 3.5);
@@ -1697,17 +1844,15 @@ function update(dt) {
   // o inclinación si el modo es giroscopio. Prioridad: botones/teclado,
   // luego joystick, y el giroscopio solo si no se usa nada más.
   let dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
-  if (dirX === 0 && controlScheme === 'drag' && Math.abs(joyX) > 0.12) dirX = joyX;
-  if (dirX === 0 && gyroActive()) {
-    dirX = Math.abs(tiltX) > 0.12 ? tiltX : 0;
-  }
+  if (dirX === 0 && controlScheme === 'drag') dirX = applyDeadzone(joyX);
+  if (dirX === 0 && gyroActive()) dirX = applyDeadzone(tiltX);
   // --- Modo Kids por apuntado: el dedo manda sobre todo lo demás. ---
   const kidsPointing = gameMode === 'kids' && !!kidsTarget && !celebrating;
   if (celebrating) {
     // Celebración al llegar a casa: sin entrada; la física (salto y
     // gravedad) sigue para el rebote alegre.
     player.vx = 0;
-    player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+    gravityStep(dt);
   } else if (kidsPointing) {
     const pcx = player.x + player.w / 2, pcy = player.y + player.h / 2;
     const dx = kidsTarget.x - pcx, dy = kidsTarget.y - pcy;
@@ -1724,7 +1869,7 @@ function update(dt) {
       if (floatMode) { floatMode = false; applyPlayerSize(); updateFloatButton(); }
       dirX = Math.abs(dx) > 8 ? clamp(dx / 60, -1, 1) : 0;
       player.vx = dirX * WALK_SPEED;
-      player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+      gravityStep(dt);
     }
     if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   } else if (floatMode) {
@@ -1746,9 +1891,18 @@ function update(dt) {
     if (frame % 4 === 0) emitParticle();
     if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
   } else {
-    player.vx = dirX * WALK_SPEED;
-    player.vy = Math.min(player.vy + GRAVITY * dt, 760);
+    // Aceleración y fricción: Pou arranca y frena en ~0.08 s en vez de
+    // cambiar de velocidad de golpe; en el aire el control es más suave.
+    const targetVx = dirX * WALK_SPEED;
+    const rate = (dirX !== 0 ? GROUND_ACCEL : GROUND_FRICTION) *
+      (player.ground ? 1 : 0.65) * dt;
+    player.vx += clamp(targetVx - player.vx, -rate, rate);
+    if (Math.abs(player.vx) < 2 && dirX === 0) player.vx = 0;
+    gravityStep(dt);
     if (dirX !== 0) player.face = dirX < 0 ? -1 : 1;
+    if (player.ground && Math.abs(player.vx) > 150 && frame % 14 === 0) {
+      emitDust(player.x + player.w / 2 - player.face * 14, player.y + player.h, 1, 40);
+    }
   }
   // Fase del paso (Kids): avanza al caminar, para el squash & stretch.
   if (gameMode === 'kids' && player.ground && Math.abs(player.vx) > 20) {
@@ -1839,6 +1993,7 @@ function update(dt) {
 
   // Integración vertical + aterrizaje por arriba en plataformas y cajas.
   const prevBottom = player.y + player.h;
+  const fallSpeed = player.vy;
   player.y += player.vy * dt;
   const wasGround = player.ground;
   player.ground = false;
@@ -1916,10 +2071,19 @@ function update(dt) {
     // Aterrizaje: Pou se aplasta un instante (squash; más marcado en
     // Kids) y, si está celebrando, vuelve a saltar de alegría.
     squashT = gameMode === 'kids' ? 1 : Math.max(squashT, 0.55);
+    if (fallSpeed > 300) {
+      emitDust(player.x + player.w / 2, player.y + player.h,
+        fallSpeed > 520 ? 9 : 5, 150);
+      Music.sfx('land');
+      if (fallSpeed > 560) addTrauma(0.16);
+    }
     if (celebrating) {
       player.vy = -380; player.ground = false; player.groundPlat = null;
     }
   }
+
+  // Buffer de salto: la pulsación guardada salta al aterrizar.
+  if (jumpBufferT > 0 && player.ground && !floatMode && !celebrating) doJump();
 
   // Gravedad y apoyo de las cajas (las colgantes no caen).
   for (const b of world.boxes) {
@@ -1955,13 +2119,18 @@ function update(dt) {
   }
 
   for (const q of particles) { q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
-  particles = particles.filter(q => q.life > 0);
+  let alive = 0;
+  for (let i = 0; i < particles.length; i++) {
+    if (particles[i].life > 0) particles[alive++] = particles[i];
+  }
+  particles.length = alive;
 
   // Sólidos: muros, techos, compuerta cerrada y, en Normal/Adulto,
   // todas las bases/plataformas y postes. Flotando no se atraviesa
   // ninguna base: Pou se frena, desliza y rodea el borde (regla del
   // video). En Kids las bases no bloquean el apuntado.
   resolveSolids();
+  if (player.ground && player.vy >= 0 && !floatMode) coyoteT = COYOTE_TIME;
   // Cajas y rocas también son sólidas por debajo para el globo (y al
   // saltar): no se atraviesan desde abajo en Normal/Adulto.
   if (gameMode !== 'kids' && player.vy < 0) {
@@ -2004,6 +2173,14 @@ function update(dt) {
     const zone = { x: cp.x - 8, y: cp.y, w: cp.w + 16, h: cp.h };
     if (intersects(player, zone)) {
       cp.active = true;
+      for (let i = 0; i < 10 && !REDUCED_MOTION; i++) {
+        particles.push({
+          x: cp.x + cp.w / 2, y: cp.y + 10,
+          vx: (Math.random() - 0.5) * 150, vy: -60 - Math.random() * 110,
+          life: 0.5 + Math.random() * 0.3, max: 0.8, size: 2 + Math.random() * 3,
+          color: '#8fd07e',
+        });
+      }
       world.respawn = { x: cp.x + cp.w / 2 - NORMAL_W / 2, y: cp.baseY - NORMAL_H };
       Music.sfx('checkpoint');
       showToast('¡Punto de control!');
@@ -2027,6 +2204,14 @@ function update(dt) {
     const pressed = byPou || byBox || byRock || byBoar;
     if (pressed && !b.pressed) {
       Music.sfx('button');
+      for (let i = 0; i < 8 && !REDUCED_MOTION; i++) {
+        particles.push({
+          x: world.gate.x + world.gate.w / 2, y: world.gate.y + world.gate.h / 2,
+          vx: (Math.random() - 0.5) * 130, vy: -50 - Math.random() * 100,
+          life: 0.45 + Math.random() * 0.3, max: 0.75, size: 2 + Math.random() * 3,
+          color: '#ffd77c',
+        });
+      }
       showToast(byPou && !byBox && !byRock && !byBoar
         ? '¡Compuerta abierta! Deja una caja sobre el botón para que no se cierre'
         : '¡Compuerta abierta!');
@@ -2092,11 +2277,26 @@ function update(dt) {
     completeLevel(); return;
   }
 }
+// Paso fijo con acumulador: la física avanza siempre en pasos de
+// 1/60 s, igual en pantallas de 60, 90 o 120 Hz y sin depender del
+// dt variable del frame. Si un frame tarda mucho se hacen como
+// máximo MAX_STEPS pasos (cámara lenta breve, sin espiral de muerte).
+function advance(frameDt) {
+  stepAcc += Math.min(Math.max(frameDt, 0), MAX_STEPS * FIXED_DT);
+  let steps = 0;
+  while (stepAcc >= FIXED_DT && steps < MAX_STEPS && running) {
+    update(FIXED_DT);
+    stepAcc -= FIXED_DT;
+    steps++;
+  }
+  if (!running) stepAcc = 0;
+  return steps;
+}
 function loop(t) {
   if (!running) return;
-  const dt = Math.min(0.033, Math.max(0.001, (t - last) / 1000));
+  const frameDt = (t - last) / 1000;
   last = t;
-  update(dt);
+  advance(frameDt);
   draw();
   if (running) requestAnimationFrame(loop);
 }
@@ -2370,6 +2570,9 @@ function drawStarShape(cx, cy, r) {
 function drawStar(st) {
   const bob = Math.sin(elapsed * 2 + st.x * 0.05) * 4;
   const cx = st.x + 12, cy = st.y + 12 + bob;
+  const halo = REDUCED_MOTION ? 0.18 : 0.14 + Math.sin(elapsed * 3 + st.x) * 0.06;
+  ctx.fillStyle = 'rgba(255,217,59,' + halo.toFixed(3) + ')';
+  ctx.beginPath(); ctx.arc(cx, cy, 21, 0, 7); ctx.fill();
   ctx.fillStyle = '#ffd93b'; ctx.strokeStyle = '#e8a100'; ctx.lineWidth = 2;
   drawStarShape(cx, cy, 13); ctx.fill(); ctx.stroke();
   ctx.fillStyle = '#fff';
@@ -2634,6 +2837,13 @@ function drawHouse(hx, platY) {
   ctx.lineTo(d.x + d.w, d.y + d.h);
   ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#ffd77c'; ctx.beginPath(); ctx.arc(d.x + d.w - 6, d.y + 28, 2.5, 0, 7); ctx.fill();
+  // Luz cálida pulsante si la puerta está libre (sin compuerta o con
+  // la compuerta abierta): guía la vista al objetivo.
+  if (!world.gate || world.gate.open) {
+    const pulse = REDUCED_MOTION ? 0.16 : 0.13 + Math.sin(elapsed * 3) * 0.05;
+    ctx.fillStyle = 'rgba(255,214,90,' + pulse.toFixed(3) + ')';
+    ctx.beginPath(); ctx.arc(d.x + d.w / 2, d.y + 24, 30, 0, 7); ctx.fill();
+  }
 }
 function drawSpikes() {
   for (const s of (world.spikes || [])) {
@@ -2677,6 +2887,25 @@ function drawGate() {
   ctx.strokeRect(gt.x + 1, gt.y + 1, gt.w - 2, gt.h - 2);
   ctx.restore();
 }
+// Sombra suave bajo Pou sobre la superficie que tiene debajo: ayuda
+// a calcular dónde va a aterrizar (skill level-design: guía visual).
+function drawPlayerShadow() {
+  if (!player) return;
+  const cx = player.x + player.w / 2;
+  const bottom = player.y + player.h;
+  let surfY = GROUND_Y;
+  const consider = (x, y, w) => {
+    if (cx >= x && cx <= x + w && y >= bottom - 6 && y < surfY) surfY = y;
+  };
+  for (const p of world.plats) consider(p[0], p[1], p[2]);
+  for (const m of world.moving) consider(m.x, m.y, m.w);
+  for (const b of world.boxes) consider(b.x, b.y, b.w);
+  const distY = Math.max(0, surfY - bottom);
+  const alpha = clamp(0.34 - distY / 900, 0.06, 0.34);
+  const rx = clamp(player.w * 0.62 - distY * 0.03, 10, player.w * 0.62);
+  ctx.fillStyle = 'rgba(30,60,20,' + alpha.toFixed(3) + ')';
+  ctx.beginPath(); ctx.ellipse(cx, surfY + 5, rx, 6, 0, 0, 7); ctx.fill();
+}
 function drawPou() {
   // Diseño de la foto de referencia (sin fondo): cuerpo beige en forma
   // de pera/triángulo redondeado, ojos enormes mirando arriba a la
@@ -2688,8 +2917,8 @@ function drawPou() {
   ctx.save();
   ctx.translate(cx, cy);
   // Inclinación leve hacia el lado al moverse, como si rodara el cuerpo.
-  if (kids && !floatMode && player.ground && Math.abs(player.vx) > 20) {
-    ctx.rotate(clamp(player.vx / WALK_SPEED, -1, 1) * 0.08);
+  if (!floatMode && player.ground && Math.abs(player.vx) > 20) {
+    ctx.rotate(clamp(player.vx / WALK_SPEED, -1, 1) * (kids ? 0.08 : 0.045));
   }
   // Giro de celebración al llegar a casa (casi una vuelta completa).
   if (celebrating) ctx.rotate(celebrateT * Math.PI * 2 * 0.9);
@@ -2731,6 +2960,8 @@ function drawPou() {
     } else {
       const squash = player.ground ? Math.sin(frame * 0.16) * 0.03 : 0;
       sx = 1 + squash; sy = 1 - squash;
+      if (!player.ground && player.vy < -90) { sx -= 0.06; sy += 0.08; } // estirarse al subir
+      else if (!player.ground && player.vy > 380) { sx += 0.04; sy -= 0.04; } // caer rápido
       if (squashT > 0) { sx += 0.14 * squashT; sy -= 0.14 * squashT; }
     }
     // Disco plano breve justo al desinflarse, como en el video.
@@ -2763,7 +2994,7 @@ function drawPou() {
     ctx.globalAlpha = 1;
     // Ojos enormes: blanco con contorno negro, pupilas mirando arriba a la derecha.
     // En Kids, Pou parpadea un instante cada pocos segundos.
-    const blink = kids && (elapsed % 3.6) < 0.12;
+    const blink = (elapsed % 3.6) < 0.12;
     const eye = (ex) => {
       if (blink) {
         ctx.strokeStyle = '#191919'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
@@ -2793,6 +3024,12 @@ function draw() {
   // El fondo ya pinta el cielo del área de juego, así que no se repinta.
   drawFullBackground(cw, ch, scale, ox, oy);
   ctx.setTransform(scale, 0, 0, scale, ox, oy);
+  // Sacudida de pantalla por trauma (skill game-feel): suave, decae
+  // sola y se puede apagar en Ajustes; nunca mueve la colisión.
+  if (trauma > 0) {
+    const sh = trauma * trauma * 13;
+    ctx.translate(Math.sin(elapsed * 47) * sh, Math.cos(elapsed * 39) * sh * 0.7);
+  }
   drawWalls();
   for (const p of world.plats) {
     // El escalón más largo de algunos niveles es un puente de madera.
@@ -2816,11 +3053,12 @@ function draw() {
   drawButton();
   drawHouse(world.house.x, world.house.platY);
   drawGate();
+  drawPlayerShadow();
   drawPou();
   for (const q of particles) {
     if (q.life <= 0) continue;
     ctx.globalAlpha = clamp(q.life / q.max, 0, 1);
-    ctx.fillStyle = '#e2fbff';
+    ctx.fillStyle = q.color || (q.dust ? '#d9c9a8' : '#e2fbff');
     ctx.beginPath(); ctx.arc(q.x, q.y, q.size, 0, 7); ctx.fill();
   }
   ctx.globalAlpha = 1;
@@ -2840,7 +3078,7 @@ function draw() {
 // checkpoint, botón, globo reventado) suenan aunque la música esté
 // apagada: son efectos del juego, no la melodía.
 const Music = (() => {
-  let ac = null, timer = null, step = 0, noiseBuf = null;
+  let ac = null, timer = null, step = 0, noiseBuf = null, master = null;
   const STEP_MS = 210;
   // Melodía: 4 compases de 8 pasos (notas en Hz; 0 = silencio).
   const MELODY = [
@@ -2856,7 +3094,17 @@ const Music = (() => {
   ];
   function ensureCtx() {
     try {
-      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (!ac) {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
+        // Bus maestro con compresor (skill audio-design): todo pasa
+        // por aquí y la suma de música + efectos no satura.
+        master = ac.createGain();
+        master.gain.value = 0.9;
+        const comp = ac.createDynamicsCompressor();
+        comp.threshold.value = -18; comp.ratio.value = 6;
+        comp.attack.value = 0.003; comp.release.value = 0.24;
+        master.connect(comp); comp.connect(ac.destination);
+      }
       if (ac.state === 'suspended') ac.resume();
       if (!noiseBuf) {
         noiseBuf = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.05), ac.sampleRate);
@@ -2875,7 +3123,7 @@ const Music = (() => {
     g.gain.setValueAtTime(0.0001, when);
     g.gain.exponentialRampToValueAtTime(vol || 0.08, when + 0.02);
     g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    o.connect(g); g.connect(ac.destination);
+    o.connect(g); g.connect(master || ac.destination);
     o.start(when); o.stop(when + dur + 0.05);
   }
   function noise(when, dur, vol, filterFreq) {
@@ -2887,7 +3135,7 @@ const Music = (() => {
     const g = ac.createGain();
     g.gain.setValueAtTime(vol || 0.05, when);
     g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-    src.connect(f); f.connect(g); g.connect(ac.destination);
+    src.connect(f); f.connect(g); g.connect(master || ac.destination);
     src.start(when); src.stop(when + dur + 0.02);
   }
   function start() {
@@ -2898,6 +3146,9 @@ const Music = (() => {
       const now = ac.currentTime;
       const m = MELODY[step % MELODY.length];
       if (m) tone(m, now, 0.24, 'square', 0.045);
+      // Capa adaptativa: flotando suena una quinta suave encima;
+      // en Adulto con poco aire la melodía se acelera (tensión).
+      if (m && floatMode && step % 2 === 0) tone(m * 1.5, now, 0.3, 'sine', 0.028);
       if (step % 2 === 0) {
         const b = BASS[(step / 2) % BASS.length];
         if (b) tone(b, now, 0.4, 'triangle', 0.09);
@@ -2905,7 +3156,8 @@ const Music = (() => {
       if (step % 4 === 0) tone(150, now, 0.12, 'sine', 0.16, 50); // bombo
       if (step % 4 === 2) noise(now, 0.03, 0.03, 7000);           // charles
       step++;
-      timer = setTimeout(tick, STEP_MS);
+      const urgent = gameMode === 'adult' && floatMode && airLeft < 1;
+      timer = setTimeout(tick, urgent ? 168 : STEP_MS);
     };
     tick();
   }
@@ -2914,10 +3166,12 @@ const Music = (() => {
     try {
       if (!ensureCtx()) return;
       const now = ac.currentTime;
-      if (name === 'jump') tone(300, now, 0.14, 'square', 0.06, 700);
+      const vary = 1 + (Math.random() - 0.5) * 0.07; // ±3.5%: sin efecto ametralladora
+      if (name === 'jump') tone(300 * vary, now, 0.14, 'square', 0.06, 700 * vary);
+      else if (name === 'land') noise(now, 0.09, 0.05, 900);
       else if (name === 'star') {
-        tone(880, now, 0.12, 'triangle', 0.09);
-        tone(1319, now + 0.08, 0.18, 'triangle', 0.09);
+        tone(880 * vary, now, 0.12, 'triangle', 0.09);
+        tone(1319 * vary, now + 0.08, 0.18, 'triangle', 0.09);
       } else if (name === 'checkpoint') {
         [523, 659, 784].forEach((f, i) => tone(f, now + i * 0.07, 0.14, 'triangle', 0.09));
       } else if (name === 'button') {
@@ -2939,14 +3193,14 @@ const Music = (() => {
     } catch (e) {}
   }
   return {
-    start, stop, jingle, sfx,
+    start, stop, jingle, sfx, resume() { if (musicOn) ensureCtx(); },
     toggle() {
       musicOn = !musicOn;
       const b = $('pause-music-btn');
       if (b) {
         b.classList.toggle('off', !musicOn);
         b.setAttribute('aria-pressed', String(musicOn));
-        b.textContent = musicOn ? '♪ MÚSICA: ON' : '♪ MÚSICA: OFF';
+        b.textContent = musicOn ? '♪ MÚSICA: ACTIVADA' : '♪ MÚSICA: DESACTIVADA';
       }
       if (musicOn) start(); else stop();
       return musicOn;
@@ -2972,7 +3226,7 @@ function bindHold(id, onDown, onUp) {
 }
 bindHold('left-btn', () => { leftHeld = true; }, () => { leftHeld = false; });
 bindHold('right-btn', () => { rightHeld = true; }, () => { rightHeld = false; });
-bindHold('jump-btn', () => { jump(); }, () => {});
+bindHold('jump-btn', () => { jump(); }, () => { releaseJump(); });
 $('float-btn').addEventListener('pointerdown', e => {
   if (editing) return; // en modo edición el botón se arrastra, no actúa
   e.preventDefault();
@@ -3014,6 +3268,18 @@ $('pause-mode-btn').addEventListener('click', showMode);
 $('pause-levels-btn').addEventListener('click', showLevels);
 $('pause-title-btn').addEventListener('click', showTitle);
 $('pause-music-btn').addEventListener('click', () => Music.toggle());
+function updateShakeButton() {
+  const b = $('setting-shake-btn');
+  if (!b) return;
+  b.textContent = shakeOn ? '📳 SACUDIDA DE PANTALLA: SÍ' : '📳 SACUDIDA DE PANTALLA: NO';
+  b.setAttribute('aria-pressed', String(shakeOn));
+}
+$('setting-shake-btn').addEventListener('click', () => {
+  shakeOn = !shakeOn;
+  if (!shakeOn) trauma = 0;
+  try { localStorage.setItem('pou-shake', shakeOn ? '1' : '0'); } catch (e) {}
+  updateShakeButton();
+});
 
 /* ---------- Ajustes y emergente del giroscopio ---------- */
 $('pause-settings-btn').addEventListener('click', openSettings);
@@ -3033,10 +3299,10 @@ window.addEventListener('keydown', e => {
   if (state === 'selector' || state === 'venganza') return;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
   if (e.repeat) return;
-  if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = true;
-  if (e.key === 'ArrowRight' || e.key === 'd') rightHeld = true;
-  if (e.key === 'ArrowUp' || e.key === 'w' || e.key === ' ') jump();
   const k = e.key.toLowerCase();
+  if (e.key === 'ArrowLeft' || k === 'a') leftHeld = true;
+  if (e.key === 'ArrowRight' || k === 'd') rightHeld = true;
+  if (e.key === 'ArrowUp' || k === 'w' || e.key === ' ') jump();
   if (k === 'z' || k === 'x') toggleFloat(); // Z es la original; X es alias
   if (e.key === 'Escape' || e.key === 'p') {
     if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
@@ -3045,8 +3311,12 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => {
   if (state === 'selector' || state === 'venganza') return;
-  if (e.key === 'ArrowLeft' || e.key === 'a') leftHeld = false;
-  if (e.key === 'ArrowRight' || e.key === 'd') rightHeld = false;
+  const k = e.key.toLowerCase();
+  // Espacio/flechas no deben reactivar el botón que quedó enfocado.
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) e.preventDefault();
+  if (e.key === 'ArrowLeft' || k === 'a') leftHeld = false;
+  if (e.key === 'ArrowRight' || k === 'd') rightHeld = false;
+  if (e.key === 'ArrowUp' || k === 'w' || e.key === ' ') releaseJump();
 });
 
 /* ---------- Arranque ---------- */
@@ -3071,7 +3341,7 @@ document.addEventListener('DOMContentLoaded', lockLandscape);
 window.addEventListener('pointerdown', () => { if (!landscapeLocked) lockLandscape(); });
 window.addEventListener('keydown', () => { if (!landscapeLocked) lockLandscape(); });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { updateLandscapeMode(); lockLandscape(); }
+  if (!document.hidden) { updateLandscapeMode(); lockLandscape(); Music.resume(); }
 });
 window.addEventListener('pageshow', () => { updateLandscapeMode(); lockLandscape(); });
 
@@ -3080,6 +3350,7 @@ loadBtnLayout();
 updateBestLabels();
 applyControlMode();
 applyControlScheme();
+updateShakeButton();
 applyGameMode();
 applyBtnLayout();
 buildBtnSizeList();
@@ -3104,7 +3375,12 @@ window.POU_TEST = {
   get floatMode() { return floatMode; },
   get player() { return player; },
   get world() { return world; },
-  startLevel, setupLevel, update, jump, toggleFloat, completeLevel,
+  startLevel, setupLevel, update, jump, releaseJump, toggleFloat, completeLevel,
+  advance, applyDeadzone, loadProgress, saveProgress, addTrauma,
+  get trauma() { return trauma; },
+  get coyoteT() { return coyoteT; },
+  get jumpBufferT() { return jumpBufferT; },
+  get progressFromNewer() { return progressFromNewer; },
   setHeld(l, r) { leftHeld = l; rightHeld = r; },
   setRunning(v) { running = v; state = v ? 'playing' : state; },
   // Giroscopio (para pruebas)

@@ -316,5 +316,171 @@ V.retryPhase3();
 check('reintentar reinicia solo la fase 3', V.state.screen === 'playing' && V.state.phase === 2 && V.state.step === 0);
 check('los coleccionables se conservan', V.state.collected.length === 2);
 
+
+/* ---------- Sensación de salto (skills platformer + input) ---------- */
+section('Coyote, buffer, salto variable, aceleración y zona muerta');
+T.setGameMode('normal');
+function settle() {
+  // Suelo firme lejos del resorte del spawn del nivel 1.
+  T.startLevel(0); T.setRunning(true);
+  T.player.x = 200; T.player.y = 588; T.player.vx = 0; T.player.vy = 0;
+  run(0.1);
+}
+// Coyote: saltar un instante después de salir del borde.
+settle();
+check('Pou se apoya en el suelo al empezar', T.player.ground === true);
+T.player.y -= 30; T.player.vy = 0;
+run(0.05);
+T.jump();
+check('coyote time: salta tras salir del borde', T.player.vy < -400,
+  'vy=' + T.player.vy.toFixed(0));
+T.releaseJump();
+// Buffer: pulsar justo antes de aterrizar salta al tocar el suelo.
+settle();
+T.player.x = 200; T.player.y = 480; T.player.vy = 300; T.player.ground = false;
+run(0.15); // que caduque el coyote del suelo anterior
+T.jump();
+check('buffer: la pulsación en el aire se guarda', T.jumpBufferT > 0 && T.player.vy > 0);
+run(0.35);
+check('buffer: salta en cuanto aterriza', T.player.vy < 0,
+  'vy=' + T.player.vy.toFixed(0) + ' y=' + T.player.y.toFixed(0));
+T.releaseJump();
+// Buffer caducado: pulsar muy pronto no salta al aterrizar después.
+settle();
+T.player.x = 200; T.player.y = 200; T.player.vy = 0; T.player.ground = false;
+run(0.15);
+T.jump();
+run(1.2);
+check('buffer caducado no salta al aterrizar', T.player.ground && T.player.vy === 0);
+// Salto variable: mantener llega más alto que tocar y soltar.
+function jumpHeight(tap) {
+  settle();
+  const y0 = T.player.y;
+  let minY = y0;
+  T.jump();
+  for (let i = 0; i < 50; i++) {
+    T.update(DT);
+    if (tap && i === 3) T.releaseJump();
+    minY = Math.min(minY, T.player.y);
+  }
+  T.releaseJump();
+  return y0 - minY;
+}
+const fullH = jumpHeight(false), tapH = jumpHeight(true);
+check('salto mantenido llega alto', fullH > 100, 'alto=' + fullH.toFixed(0));
+check('salto corto al soltar pronto', tapH < fullH * 0.75,
+  'corto=' + tapH.toFixed(0) + ' completo=' + fullH.toFixed(0));
+// Aceleración y fricción.
+settle();
+T.setHeld(false, true);
+run(1 / 60);
+check('acelera en vez de salir a velocidad máxima',
+  T.player.vx > 0 && T.player.vx < 199, 'vx=' + T.player.vx.toFixed(0));
+run(0.3);
+check('llega a la velocidad de caminar', Math.abs(T.player.vx - 200) < 2,
+  'vx=' + T.player.vx.toFixed(0));
+T.setHeld(false, false);
+run(0.2);
+check('la fricción lo frena al soltar', T.player.vx === 0);
+// Zona muerta reescalada.
+check('zona muerta: dentro no se mueve', T.applyDeadzone(0.1) === 0 && T.applyDeadzone(-0.12) === 0);
+check('zona muerta: fuera reescala desde 0',
+  Math.abs(T.applyDeadzone(0.56) - 0.5) < 0.001 && T.applyDeadzone(-1) === -1);
+// Corrección de esquina: rozar el borde de una base al subir.
+settle();
+T.player.x = 528; T.player.y = 512; T.player.vx = 0; T.player.vy = -160;
+T.player.ground = false;
+T.update(DT);
+check('corrección de esquina desliza y sigue subiendo',
+  T.player.x <= 521 && T.player.vy < 0,
+  'x=' + T.player.x.toFixed(0) + ' vy=' + T.player.vy.toFixed(0));
+
+/* ---------- Paso fijo de simulación (skill physics-tuning) ---------- */
+section('Paso fijo independiente de los Hz de pantalla');
+settle();
+check('medio paso no simula todavía', T.advance(1 / 120) === 0);
+check('dos medios pasos = un paso de 1/60', T.advance(1 / 120) === 1);
+check('un frame de 1/30 simula dos pasos', T.advance(1 / 30) === 2);
+check('un frame larguísimo se topa a 4 pasos', T.advance(1) === 4);
+
+/* ---------- Guardado versionado (skill save-systems) ---------- */
+section('Guardado versionado con respaldo y migración');
+storage.set('pou-progress', '{corrupto');
+storage.set('pou-progress-bak', JSON.stringify(
+  { unlocked: 7, totalScore: 123, best: 456, levelStars: [3, 2] }));
+T.loadProgress();
+check('si el principal está corrupto se lee el respaldo',
+  T.unlocked === 7 && T.totalScore === 123);
+T.saveProgress();
+const savedV2 = JSON.parse(storage.get('pou-progress'));
+check('al guardar se estampa la versión 2', savedV2.version === 2 && savedV2.unlocked === 7);
+T.saveProgress();
+const bakV2 = JSON.parse(storage.get('pou-progress-bak'));
+check('antes de sobrescribir queda respaldo válido', bakV2.version === 2);
+storage.set('pou-progress', JSON.stringify({ version: 99, unlocked: 24 }));
+T.loadProgress();
+check('un guardado de versión futura se detecta', T.progressFromNewer === true);
+T.saveProgress();
+check('y no se sobrescribe', JSON.parse(storage.get('pou-progress')).version === 99);
+storage.set('pou-progress', JSON.stringify({ version: 2, unlocked: 7, totalScore: 123, best: 456, levelStars: [3, 2] }));
+T.loadProgress();
+check('volver a un guardado válido limpia la bandera', T.progressFromNewer === false);
+
+/* ---------- Feedback: sacudida que decae (skill game-feel) ---------- */
+section('Sacudida de pantalla suave');
+settle();
+T.addTrauma(0.5);
+const trauma0 = T.trauma;
+run(0.2);
+check('la sacudida decae sola hasta cero', trauma0 > 0 && T.trauma < trauma0);
+run(1);
+check('y termina en reposo', T.trauma === 0);
+
+/* ---------- Niveles: spawn sin peligros (skill level-design) ---------- */
+section('Spawn libre de peligros en los 24 niveles');
+let spawnSafe = true;
+for (const mode of ['normal', 'adult']) {
+  for (let n = 1; n <= 24; n++) {
+    const lv = T.buildLevel(n, mode);
+    const spawn = { x: lv.spawn.x, y: lv.spawn.y, w: 40, h: 52 };
+    for (const sp of (lv.spikes || [])) if (intersects(spawn, sp)) spawnSafe = false;
+    for (const hs of (lv.hazardStars || [])) {
+      if (intersects(spawn, { x: hs.x - hs.r, y: hs.y - hs.r, w: hs.r * 2, h: hs.r * 2 })) spawnSafe = false;
+    }
+    for (const e of (lv.enemies || [])) {
+      const patrol = { x: e.baseX - e.range, y: e.y, w: e.range * 2 + e.w, h: e.h };
+      if (intersects(spawn, patrol)) { spawnSafe = false; console.log('    patrulla sobre spawn', mode, n); }
+    }
+  }
+}
+check('ningún peligro ni patrulla cae sobre el spawn', spawnSafe);
+
+/* ---------- La venganza: buffer, guardado y paso fijo ---------- */
+section('La venganza: buffer de interacción y guardado robusto');
+V.newGame();
+const tpFar = V.targetPos();
+V.teleport(tpFar.x + 160, tpFar.y);
+check('interactuar lejos no completa la tarea', V.interact() === false && V.interactBufferT > 0);
+V.teleport(tpFar.x, tpFar.y);
+V.update(0.016);
+check('el buffer ejecuta al entrar en rango', V.state.step === 1,
+  'paso=' + V.state.step);
+// Guardado con paso imposible y coleccionables inválidos: se sanea.
+storage.set('pou-venganza-progress', JSON.stringify(
+  { phase: 1, step: 99, carry: 42, collected: [1, 99, 'x', 3], completed: false, started: true }));
+V.continueGame();
+check('paso imposible se ajusta al último válido', V.state.step === 7,
+  'paso=' + V.state.step);
+check('coleccionables inválidos se descartan',
+  JSON.stringify(V.state.collected.sort()) === '[1,3]');
+// Guardado corrupto con respaldo válido.
+storage.set('pou-venganza-progress', '{roto');
+storage.set('pou-venganza-progress-bak', JSON.stringify(
+  { version: 2, phase: 2, step: 1, carry: '🚗', collected: [0], completed: false, started: true }));
+V.continueGame();
+check('respaldo de Venganza se lee si el principal está corrupto',
+  V.state.phase === 2 && V.state.step === 1);
+check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) === 2);
+
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

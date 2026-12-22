@@ -17,6 +17,11 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const W = 960, H = 720;
 const SAVE_KEY = 'pou-venganza-progress';
+const SAVE_VERSION = 2; // v1 = guardados sin campo version
+const FIXED_DT = 1 / 60, MAX_STEPS = 4;
+const REDUCED_MOTION = typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ---------- Casa por cuartos (960x720) ---------- */
 const ROOMS = [
@@ -44,6 +49,7 @@ const FURNITURE = [
   { x: 520, y: 560, w: 190, h: 64, kind: 'sofa', label: 'Sofá' },
   { x: 760, y: 384, w: 150, h: 26, kind: 'tv', label: 'Televisión' },
 ];
+const SOLIDS = WALLS.concat(FURNITURE); // una sola vez, no por frame
 const STATIONS = {
   fridge: { x: 96, y: 168, icon: '🍔', label: 'Refrigerador' },
   soap: { x: 560, y: 150, icon: '🧼', label: 'Jabón' },
@@ -118,6 +124,23 @@ let keys = {};
 let joy = { x: 0, y: 0, id: null };
 let raf = null, last = 0, elapsed = 0;
 let soundOn = true;
+let particles = [];
+let trauma = 0;               // sacudida suave al ser atrapado
+let interactBufferT = 0;      // pulsación anticipada de INTERACTUAR
+let stepAcc = 0;
+let heartT = 0;               // latido cuando Pou gigante está cerca
+let vel = { x: 0, y: 0 };     // velocidad suavizada del cuidador
+function burst(x, y, n, color) {
+  if (REDUCED_MOTION) return;
+  for (let i = 0; i < n; i++) {
+    particles.push({
+      x, y, vx: (Math.random() - 0.5) * 190, vy: -40 - Math.random() * 130,
+      life: 0.45 + Math.random() * 0.35, max: 0.8,
+      size: 2 + Math.random() * 3, color,
+    });
+  }
+  if (particles.length > 90) particles.splice(0, particles.length - 90);
+}
 let toastUntil = 0;
 
 const canvas = () => $('venganza-canvas');
@@ -134,19 +157,47 @@ function targetPos() {
   if (st.target === 'poulina') return poulina;
   return STATIONS[st.target] || null;
 }
+function parseSave(raw) {
+  if (!raw) return null;
+  try {
+    const p = JSON.parse(raw);
+    return (p && typeof p === 'object' && !Array.isArray(p) && p.started) ? p : null;
+  } catch (e) { return null; }
+}
 function save() {
   try {
+    const prev = localStorage.getItem(SAVE_KEY);
+    if (prev && parseSave(prev)) localStorage.setItem(SAVE_KEY + '-bak', prev);
+  } catch (e) {}
+  try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
+      version: SAVE_VERSION,
       phase, step, carry, collected: [...collected], completed, started: true,
     }));
   } catch (e) {}
 }
 function loadSave() {
-  try {
-    const p = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
-    if (!p || !p.started) return null;
-    return p;
-  } catch (e) { return null; }
+  let p = null;
+  try { p = parseSave(localStorage.getItem(SAVE_KEY)); } catch (e) {}
+  if (!p) {
+    try { p = parseSave(localStorage.getItem(SAVE_KEY + '-bak')); } catch (e) {}
+  }
+  if (!p) return null;
+  const v = Number.isInteger(p.version) ? p.version : 1;
+  if (v > SAVE_VERSION) return null; // de una versión futura: no adivinar
+  // Validación (skill save-systems): rangos y tipos sanos siempre,
+  // para que un guardado raro nunca deje el juego bloqueado.
+  const ph = clamp(Number.isInteger(p.phase) ? p.phase : 0, 0, PHASES.length - 1);
+  return {
+    phase: ph,
+    step: clamp(Number.isInteger(p.step) ? p.step : 0, 0, PHASES[ph].steps.length - 1),
+    carry: typeof p.carry === 'string' ? p.carry : null,
+    collected: Array.isArray(p.collected)
+      ? p.collected.filter(id => Number.isInteger(id) && id >= 0 && id < COLLECTIBLES.length)
+      : [],
+    completed: !!p.completed,
+    started: true,
+  };
 }
 function resetPositions() {
   player = { x: 700, y: 520, r: 16, face: 1, speed: 168 };
@@ -157,6 +208,7 @@ function resetPositions() {
 }
 function startPhase(p, s) {
   phase = clamp(p, 0, 2); step = s || 0; carry = null;
+  interactBufferT = 0; vel = { x: 0, y: 0 };
   resetPositions();
   save();
 }
@@ -172,9 +224,9 @@ function newGame() {
 function continueGame() {
   const p = loadSave();
   if (!p) { newGame(); return; }
-  collected = new Set(Array.isArray(p.collected) ? p.collected : []);
-  completed = !!p.completed;
-  phase = clamp(p.phase || 0, 0, 2); step = p.step || 0; carry = p.carry || null;
+  collected = new Set(p.collected);
+  completed = p.completed;
+  phase = p.phase; step = p.step; carry = p.carry;
   resetPositions();
   screen = 'playing';
   showPanels();
@@ -183,10 +235,18 @@ function continueGame() {
 }
 
 /* ---------- Sonidos WebAudio sencillos ---------- */
-let ac = null, ambientTimer = null;
+let ac = null, ambientTimer = null, master = null;
 function audio() {
   try {
-    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      master = ac.createGain();
+      master.gain.value = 0.9;
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -18; comp.ratio.value = 6;
+      comp.attack.value = 0.003; comp.release.value = 0.24;
+      master.connect(comp); comp.connect(ac.destination);
+    }
     if (ac.state === 'suspended') ac.resume();
   } catch (e) { return null; }
   return ac;
@@ -201,26 +261,28 @@ function tone(freq, dur, type, vol, slideTo, delay) {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(vol || 0.07, t + 0.02);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g); g.connect(ac.destination);
+  o.connect(g); g.connect(master || ac.destination);
   o.start(t); o.stop(t + dur + 0.05);
 }
 function sfx(name) {
   if (!soundOn) return;
   try {
-    if (name === 'pick') tone(660, 0.12, 'triangle', 0.08, 990);
+    const vary = 1 + (Math.random() - 0.5) * 0.07;
+    if (name === 'pick') tone(660 * vary, 0.12, 'triangle', 0.08, 990 * vary);
+    else if (name === 'heart') { tone(58, 0.14, 'sine', 0.16, 45); tone(52, 0.12, 'sine', 0.12, 42, 0.16); }
     else if (name === 'task') { tone(523, 0.14, 'triangle', 0.09); tone(784, 0.2, 'triangle', 0.09, null, 0.1); }
     else if (name === 'phase') [392, 523, 659, 784].forEach((f, i) => tone(f, 0.22, 'triangle', 0.09, null, i * 0.11));
     else if (name === 'scare') { tone(196, 0.5, 'sawtooth', 0.1, 98); tone(147, 0.6, 'sawtooth', 0.08, 73, 0.08); }
     else if (name === 'win') [523, 659, 784, 1047, 784, 1047].forEach((f, i) => tone(f, 0.26, 'triangle', 0.09, null, i * 0.12));
     else if (name === 'start') { tone(440, 0.16, 'triangle', 0.08); tone(660, 0.2, 'triangle', 0.08, null, 0.1); }
-    else if (name === 'pop') tone(880, 0.09, 'sine', 0.08, 1320);
+    else if (name === 'pop') tone(880 * vary, 0.09, 'sine', 0.08, 1320 * vary);
   } catch (e) {}
 }
 function ambient() {
   if (ambientTimer) { clearInterval(ambientTimer); ambientTimer = null; }
   if (!active || !soundOn) return;
   ambientTimer = setInterval(() => {
-    if (!active || screen !== 'playing' || !soundOn) return;
+    if (!active || screen !== 'playing' || !soundOn || document.hidden) return;
     if (phase === 2) { tone(98, 0.9, 'sine', 0.05); tone(104, 0.9, 'sine', 0.035, null, 0.45); }
     else tone(phase === 0 ? 523 : 587, 0.5, 'sine', 0.02);
   }, phase === 2 ? 1100 : 2400);
@@ -230,7 +292,7 @@ function ambient() {
 function collideCircle(p, r) {
   p.x = clamp(p.x, 24 + r, W - 24 - r);
   p.y = clamp(p.y, 24 + r, H - 24 - r);
-  const solids = WALLS.concat(FURNITURE);
+  const solids = SOLIDS;
   for (let pass = 0; pass < 2; pass++) {
     for (const s of solids) {
       const nx = clamp(p.x, s.x, s.x + s.w), ny = clamp(p.y, s.y, s.y + s.h);
@@ -279,6 +341,7 @@ function completeStep() {
   if (st.target === 'bed') pou.sleep = true;
   step++;
   sfx('task');
+  burst(player.x, player.y - 30, 12, '#ffe27a');
   const ph = PHASES[phase];
   if (step >= ph.steps.length) {
     if (phase === 0) {
@@ -305,9 +368,13 @@ function interact() {
   const tp = targetPos();
   if (!st || !tp) return false;
   if (dist(player, tp) > 92) {
+    // Buffer (skill input-systems): si pulsó un poco antes de llegar,
+    // la acción se guarda 0.18 s y se ejecuta al entrar en rango.
+    interactBufferT = 0.18;
     toast('Acércate a: ' + st.hint);
     return false;
   }
+  interactBufferT = 0;
   if (st.target === 'note') {
     screen = 'note';
     showPanels();
@@ -325,6 +392,8 @@ function closeNote() {
 }
 function caught() {
   screen = 'caught';
+  if (!REDUCED_MOTION) trauma = 0.65;
+  burst(player.x, player.y - 20, 16, '#ff9d8a');
   sfx('scare');
   showPanels();
   draw();
@@ -347,6 +416,23 @@ function winGame() {
 
 function update(dt) {
   elapsed += dt;
+  trauma = Math.max(0, trauma - dt * 1.5);
+  for (const q of particles) {
+    q.x += q.vx * dt; q.y += q.vy * dt; q.vy += 260 * dt; q.life -= dt;
+  }
+  let alive = 0;
+  for (let i = 0; i < particles.length; i++) {
+    if (particles[i].life > 0) particles[alive++] = particles[i];
+  }
+  particles.length = alive;
+  if (interactBufferT > 0) {
+    interactBufferT = Math.max(0, interactBufferT - dt);
+    const st0 = currentStep(), tp0 = targetPos();
+    if (screen === 'playing' && st0 && tp0 && !st0.auto && dist(player, tp0) <= 92) {
+      interactBufferT = 0;
+      interact();
+    }
+  }
   if (toastUntil && elapsed > toastUntil) {
     const el = $('veng-toast');
     if (el) el.classList.add('hidden');
@@ -357,12 +443,20 @@ function update(dt) {
   let mx = (keys.right ? 1 : 0) - (keys.left ? 1 : 0) + joy.x;
   let my = (keys.down ? 1 : 0) - (keys.up ? 1 : 0) + joy.y;
   const len = Math.hypot(mx, my);
-  if (len > 0.12) {
-    mx /= Math.max(1, len); my /= Math.max(1, len);
-    const speed = player.speed * (carry === '🚗' ? 1.28 : 1);
-    player.x += mx * speed * dt;
-    player.y += my * speed * dt;
-    if (Math.abs(mx) > 0.15) player.face = mx < 0 ? -1 : 1;
+  // Zona muerta radial con reescalado: sin salto al salir de ella y
+  // con velocidad analógica según cuánto se empuja el joystick.
+  let mag = 0;
+  if (len > 0.12) mag = Math.min(1, (len - 0.12) / 0.88);
+  const speed = player.speed * (carry === '🚗' ? 1.28 : 1);
+  const tx = len > 0 ? (mx / len) * mag * speed : 0;
+  const ty = len > 0 ? (my / len) * mag * speed : 0;
+  const blend = Math.min(1, dt * 12); // aceleración/fricción suaves
+  vel.x += (tx - vel.x) * blend;
+  vel.y += (ty - vel.y) * blend;
+  if (Math.hypot(vel.x, vel.y) > 4) {
+    player.x += vel.x * dt;
+    player.y += vel.y * dt;
+    if (Math.abs(vel.x) > 24) player.face = vel.x < 0 ? -1 : 1;
     collideCircle(player, player.r);
   }
   // Las mascotas te siguen durante el cuidado.
@@ -377,6 +471,13 @@ function update(dt) {
   } else {
     // Pou gigante persigue respetando paredes y puertas.
     moveToward(giant, player.x, player.y, giant.speed, dt, 26);
+    // Latido adaptativo: más rápido cuanto más cerca está el gigante.
+    const gd = dist(giant, player);
+    heartT -= dt;
+    if (gd < 300 && heartT <= 0) {
+      sfx('heart');
+      heartT = clamp(gd / 300, 0.25, 1) * 0.95;
+    }
     if (dist(giant, player) < 64) { caught(); return; }
   }
   // Coleccionables.
@@ -384,6 +485,7 @@ function update(dt) {
     if (!collected.has(c.id) && dist(player, c) < 34) {
       collected.add(c.id);
       sfx('pop');
+      burst(c.x, c.y, 10, '#b7e39a');
       toast('Coleccionable ' + collected.size + ' de 9');
       save();
     }
@@ -411,6 +513,8 @@ function rr(c, x, y, w, h, r) {
 }
 function drawPouChar(c, x, y, r, opts) {
   const o = opts || {};
+  c.fillStyle = 'rgba(0,0,0,0.22)';
+  c.beginPath(); c.ellipse(x, y + r * 0.96, r * 0.78, r * 0.2, 0, 0, 7); c.fill();
   c.save();
   c.translate(x, y);
   c.scale(o.face || 1, 1);
@@ -597,6 +701,10 @@ function draw() {
   if (!c) return;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = '#241a33'; c.fillRect(0, 0, W, H);
+  if (trauma > 0) {
+    const sh = trauma * trauma * 12;
+    c.translate(Math.sin(elapsed * 47) * sh, Math.cos(elapsed * 39) * sh * 0.7);
+  }
   for (const room of ROOMS) drawRoom(c, room);
   // Paredes.
   c.fillStyle = '#5e3a17';
@@ -659,6 +767,23 @@ function draw() {
     c.beginPath(); c.arc(giant.x + 18, giant.y - 24, 5, 0, 7); c.fill();
     drawPlayer(c);
   }
+  for (const q of particles) {
+    c.globalAlpha = clamp(q.life / q.max, 0, 1);
+    c.fillStyle = q.color;
+    c.beginPath(); c.arc(q.x, q.y, q.size, 0, 7); c.fill();
+  }
+  c.globalAlpha = 1;
+  // Viñeta roja suave cuando el gigante está cerca (sin destellos).
+  if (phase === 2 && screen === 'playing') {
+    const gd = dist(giant, player);
+    if (gd < 300) {
+      const a = (1 - gd / 300) * (REDUCED_MOTION ? 0.16 : 0.13 + Math.sin(elapsed * 6) * 0.05);
+      const vg = c.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 0.78);
+      vg.addColorStop(0, 'rgba(160,20,20,0)');
+      vg.addColorStop(1, 'rgba(160,20,20,' + a.toFixed(3) + ')');
+      c.fillStyle = vg; c.fillRect(0, 0, W, H);
+    }
+  }
   drawHud(c);
 }
 function drawHud(c) {
@@ -715,14 +840,28 @@ function showPanels() {
   if (snd) snd.textContent = soundOn ? '♪ SONIDO: SÍ' : '♪ SONIDO: NO';
   draw();
 }
+// Paso fijo con acumulador, igual que en Regreso a casa: la
+// simulación no depende de los Hz de la pantalla.
+function advance(frameDt) {
+  stepAcc += Math.min(Math.max(frameDt, 0), MAX_STEPS * FIXED_DT);
+  let steps = 0;
+  while (stepAcc >= FIXED_DT && steps < MAX_STEPS && active) {
+    update(FIXED_DT);
+    stepAcc -= FIXED_DT;
+    steps++;
+  }
+  if (!active) stepAcc = 0;
+  return steps;
+}
 function runLoop() {
   if (raf) cancelAnimationFrame(raf);
+  stepAcc = 0;
   last = performance.now();
   const tick = t => {
     if (!active) return;
-    const dt = Math.min(0.033, Math.max(0.001, (t - last) / 1000));
+    const frameDt = (t - last) / 1000;
     last = t;
-    update(dt);
+    advance(frameDt);
     draw();
     raf = requestAnimationFrame(tick);
   };
@@ -860,7 +999,9 @@ window.VENGANZA_TEST = {
   },
   teleport(x, y) { player.x = x; player.y = y; },
   teleportGiant(x, y) { giant.x = x; giant.y = y; },
-  targetPos, update, draw,
+  targetPos, update, draw, advance, loadSave,
+  get trauma() { return trauma; },
+  get interactBufferT() { return interactBufferT; },
   setKeys(k) { keys = { ...k }; },
 };
 })();

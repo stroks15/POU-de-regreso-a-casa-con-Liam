@@ -299,3 +299,16 @@ canvas{width:100%;height:100%;display:block}
   .tagline{margin:2px 0}
   .mode-line{margin-top:2px}
 }
+
+/* Accesibilidad (skills game-ui-ux + game-feel): foco visible para
+   teclado, movimiento reducido y textos del HUD un poco mayores. */
+button:focus-visible{outline:3px solid #fff;outline-offset:2px;
+  box-shadow:0 0 0 5px #14507a}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;
+    animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .hudtop{font-size:12px}
+  .mission-title{font-size:12px}
+}

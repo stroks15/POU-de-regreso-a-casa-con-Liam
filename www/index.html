@@ -29,7 +29,7 @@
     </div>
 
     <div id="rotate-hint" class="rotate-hint hidden">Gira el teléfono para jugar en horizontal</div>
-    <div id="toast" class="toast hidden"></div>
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
     <div id="hint-bar" class="hint-bar hidden"></div>
 
     <!-- Barra de aire y viento (solo modo Adulto) -->
@@ -61,7 +61,7 @@
     <div id="title-screen" class="overlay hidden">
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
-      <div id="logo-fallback" class="logo hidden">POU <span>BACK HOME</span></div>
+      <div id="logo-fallback" class="logo hidden">POU <span>DE REGRESO A CASA</span></div>
       <div class="version">v1.2.0</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
@@ -141,7 +141,7 @@
       <h2>PAUSA</h2>
       <p class="small-note">Récord: <b class="best-label">0</b> · <span id="pause-status">Nivel 1</span></p>
       <button id="resume-btn" class="btn-yellow">▶ CONTINUAR</button>
-      <button id="pause-music-btn" class="btn-green" aria-pressed="true">♪ MÚSICA: ON</button>
+      <button id="pause-music-btn" class="btn-green" aria-pressed="true">♪ MÚSICA: ACTIVADA</button>
       <button id="pause-settings-btn" class="btn-green">⚙ AJUSTES</button>
       <button id="pause-mode-btn" class="btn-green">🧒 MODO</button>
       <button id="pause-levels-btn" class="btn-green">▦ NIVELES</button>
@@ -183,6 +183,7 @@
         <div id="btn-size-list" class="btn-size-list"></div>
         <button id="edit-controls-btn" class="btn-yellow">✏️ EDITAR CONTROLES</button>
         <button id="reset-layout-btn" class="btn-green">↺ RESTABLECER CONTROLES</button>
+        <button id="setting-shake-btn" class="btn-green" aria-pressed="true">📳 SACUDIDA DE PANTALLA: SÍ</button>
         <button id="settings-close-btn" class="btn-green">✓ LISTO</button>
       </div>
     </div>
@@ -193,7 +194,7 @@
         <button id="left-btn" class="touch-btn" aria-label="Izquierda">◀</button>
         <button id="right-btn" class="touch-btn" aria-label="Derecha">▶</button>
       </div>
-      <div id="joystick" class="joystick hidden" aria-label="Joystick para moverse">
+      <div id="joystick" class="joystick hidden" aria-hidden="true">
         <div id="joystick-knob" class="joystick-knob"></div>
       </div>
       <div class="right-controls">
@@ -204,10 +205,10 @@
 
     <!-- La venganza de Pou: segundo juego, totalmente separado -->
     <section id="venganza-screen" class="venganza-screen hidden" aria-label="La venganza de Pou">
-      <canvas id="venganza-canvas" width="960" height="720"></canvas>
-      <div id="veng-toast" class="toast hidden"></div>
+      <canvas id="venganza-canvas" width="960" height="720" aria-label="La venganza de Pou: casa por cuartos"></canvas>
+      <div id="veng-toast" class="toast hidden" role="status" aria-live="polite"></div>
       <button id="veng-pause-btn" class="hudbtn veng-pause" aria-label="Pausa">❚❚</button>
-      <div id="veng-joy" class="veng-joy" aria-label="Joystick para moverse"><div id="veng-joy-knob" class="veng-joy-knob"></div></div>
+      <div id="veng-joy" class="veng-joy" aria-hidden="true"><div id="veng-joy-knob" class="veng-joy-knob"></div></div>
       <button id="veng-interact" class="veng-interact">INTERACTUAR</button>
       <div id="veng-menu" class="veng-panel">
         <h2 class="veng-title">LA VENGANZA<br>DE POU</h2>
