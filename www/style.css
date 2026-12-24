@@ -563,3 +563,15 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px;
   .veng-panel .btn-yellow,.veng-panel .btn-green{padding:7px 18px;font-size:14px}
   .veng-sub{font-size:13px}
 }
+
+/* Regreso a casa en 3D real (v1.6.0): lienzo WebGL sobre el 2D,
+   bajo HUD/controles/overlays y sin capturar toques (el apuntado
+   Kids sigue llegando al canvas). */
+.regreso3d-wrap{position:absolute;inset:0;z-index:1;pointer-events:none;background:#2aa9f2}
+.regreso3d-wrap canvas{width:100%;height:100%;display:block}
+.globo-badge{position:absolute;top:52px;left:10px;z-index:4;pointer-events:none;
+  background:linear-gradient(160deg,rgba(110,205,250,.94),rgba(18,96,160,.94));
+  border:1.6px solid rgba(255,255,255,.85);border-radius:14px;color:#fff;
+  font-weight:1000;font-size:13px;letter-spacing:.6px;padding:6px 14px;
+  box-shadow:0 3px 10px rgba(10,50,90,.4);text-shadow:0 1px 2px rgba(10,50,90,.7)}
+#game-shell.selector-mode .globo-badge,#game-shell.venganza-mode .globo-badge{display:none!important}

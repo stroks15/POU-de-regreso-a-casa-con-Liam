@@ -14,6 +14,8 @@
 <main id="game-shell">
   <section id="game-frame">
     <canvas id="game" width="960" height="720" aria-label="Juego de plataformas Pou"></canvas>
+    <div id="regreso3d-wrap" class="regreso3d-wrap hidden" aria-hidden="true"></div>
+    <div id="globo-badge" class="globo-badge hidden">🎈 MODO GLOBO</div>
 
     <!-- HUD superpuesto dentro del juego (parte superior) -->
     <div id="hud">
@@ -54,7 +56,7 @@
           <span class="game-card-desc">Primera persona 3D: cuida a Bou y a Poulina… y escapa de noche en el carrito. Terror suave.</span>
         </button>
       </div>
-      <p class="selector-version">v1.5.0 · Dos juegos en una app · La venganza en primera persona 3D</p>
+      <p class="selector-version">v1.6.0 · Dos juegos en una app · Regreso y La venganza en 3D real</p>
     </div>
 
     <!-- Pantalla de título (como el original) -->
@@ -62,7 +64,7 @@
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
       <div id="logo-fallback" class="logo hidden">POU <span>DE REGRESO A CASA</span></div>
-      <div class="version">v1.5.0 · Diseño 3D</div>
+      <div class="version">v1.6.0 · 3D real</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
@@ -154,7 +156,7 @@
     <div id="gyro-popup" class="overlay hidden">
       <div class="story-panel">
         <h2>¡FLOTAR CON GIROSCOPIO!</h2>
-        <p>Tu teléfono tiene giroscopio. Inclínalo a los lados para mover a Pou mientras flotas, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo usa el botón FLOTAR (o la tecla Z).</p>
+        <p>Tu teléfono tiene giroscopio. Inclínalo a los lados para mover a Pou mientras flotas, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo usa el botón INFLARSE (o la tecla Z).</p>
         <p class="small-note">Puedes cambiar entre giroscopio y botones cuando quieras en Ajustes ⚙.</p>
         <button id="gyro-use-btn" class="btn-yellow">📱 USAR GIROSCOPIO</button>
         <button id="gyro-buttons-btn" class="btn-green">👆 USAR BOTONES</button>
@@ -199,7 +201,7 @@
       </div>
       <div class="right-controls">
         <button id="jump-btn" class="touch-btn action" aria-label="Saltar">SALTAR</button>
-        <button id="float-btn" class="touch-btn action" aria-label="Flotar (tecla Z)" aria-pressed="false"><b>Z</b> FLOTAR</button>
+        <button id="float-btn" class="touch-btn action" aria-label="Inflarse para flotar (tecla Z)" aria-pressed="false">🎈 INFLARSE</button>
       </div>
     </div>
 
@@ -270,6 +272,7 @@
 <script src="./vendor/three.min.js"></script>
 <script src="./venganza.js"></script>
 <script src="./venganza3d.js"></script>
+<script src="./regreso3d.js"></script>
 <script src="./game.js"></script>
 </body>
 </html>

@@ -840,7 +840,7 @@ function buildLevel(n, mode) {
       wood: [],
       rocks: [], enemies: [], fans: [], wheels: [], hazardStars: [], planks: [],
       house: { x: 710, platY: 470 },
-      hint: 'Muévete con las flechas y salta · Pulsa FLOTAR (Z) para inflarte y subir · ¡Llega a la casa!',
+      hint: 'Muévete con las flechas y salta · Pulsa INFLARSE (Z) para inflarte y subir · ¡Llega a la casa!',
     };
   }
   if (n === 2) {
@@ -1476,6 +1476,7 @@ function showTitle() { state = 'title'; running = false; showOnly('title-screen'
 // pantallas, su bucle y su guardado, sin mezclarse.
 function showSelector() {
   state = 'selector'; running = false;
+  if (window.Regreso3D) window.Regreso3D.dispose();
   leftHeld = rightHeld = false;
   Music.stop();
   showOnly('selector-screen');
@@ -1483,6 +1484,7 @@ function showSelector() {
 }
 function chooseVenganza() {
   state = 'venganza'; running = false;
+  if (window.Regreso3D) window.Regreso3D.dispose();
   leftHeld = rightHeld = false;
   Music.stop();
   showOnly(null);
@@ -3589,8 +3591,30 @@ function drawPou() {
   }
   ctx.restore();
 }
+// Instantánea reutilizada para la capa 3D (sin asignar por frame).
+const regreso3dSnap = { world: null, player: null, level: 0, mode: 'normal',
+  floatMode: false, elapsed: 0, squashT: 0, walkPhase: 0, deflateT: 0,
+  celebrating: false, trauma: 0, particles: [], reducedMotion: false };
 function draw() {
   if (!ctx || !world) return;
+  // Regreso a casa en 3D real (v1.6.0): la capa Three.js solo dibuja;
+  // la lógica sigue aquí. Si WebGL falla, se dibuja el 2D de siempre.
+  if (window.Regreso3D && state !== 'selector' && state !== 'venganza') {
+    regreso3dSnap.world = world; regreso3dSnap.player = player;
+    regreso3dSnap.level = level; regreso3dSnap.mode = gameMode;
+    regreso3dSnap.floatMode = floatMode; regreso3dSnap.elapsed = elapsed;
+    regreso3dSnap.squashT = squashT; regreso3dSnap.walkPhase = walkPhase;
+    regreso3dSnap.deflateT = deflateT; regreso3dSnap.celebrating = celebrating;
+    regreso3dSnap.trauma = trauma; regreso3dSnap.particles = particles;
+    regreso3dSnap.reducedMotion = REDUCED_MOTION;
+    if (window.Regreso3D.render(regreso3dSnap)) {
+      const badge = $('globo-badge');
+      if (badge) badge.classList.toggle('hidden', !floatMode || state !== 'playing');
+      return;
+    }
+  }
+  const globoBadge = $('globo-badge');
+  if (globoBadge) globoBadge.classList.add('hidden');
   const cw = canvas.width, ch = canvas.height;
   const scale = Math.min(cw / W, ch / H);
   const ox = Math.floor((cw - W * scale) / 2), oy = Math.floor((ch - H * scale) / 2);

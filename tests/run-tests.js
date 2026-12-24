@@ -91,12 +91,13 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
-for (const f of ['www/venganza.js', 'www/venganza3d.js', 'www/game.js']) {
+for (const f of ['www/venganza.js', 'www/venganza3d.js', 'www/regreso3d.js', 'www/game.js']) {
   vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
 }
 const T = sandbox.POU_TEST;
 const V = sandbox.VENGANZA_TEST;
-if (!T || !V) { console.error('No se cargaron los hooks de prueba'); process.exit(1); }
+const R3 = sandbox.REGRESO3D_TEST;
+if (!T || !V || !R3) { console.error('No se cargaron los hooks de prueba'); process.exit(1); }
 
 /* ---------- Mini framework ---------- */
 let passed = 0, failed = 0;
@@ -486,9 +487,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 1.5.0 en package.json', pkg.version === '1.5.0', pkg.version);
-const indexHtml = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 1.5.0 visible en pantallas', indexHtml.includes('v1.5.0') && !indexHtml.includes('v1.3.0'));
+check('versión 1.6.0 en package.json', pkg.version === '1.6.0', pkg.version);
+const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
+check('versión 1.6.0 visible en pantallas', indexHtml3d.includes('v1.6.0') && !indexHtml3d.includes('v1.5.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -521,7 +522,7 @@ const V3 = sandbox.VENGANZA3D_TEST;
 check('hooks 3D cargados sin Three.js (respaldo 2D intacto)', !!V3 && !!sandbox.Venganza2D);
 check('Three.js empaquetado local y cargado en index',
   fs.existsSync(path.join(root, 'www/vendor/three.min.js')) &&
-  indexHtml.includes('./vendor/three.min.js') && indexHtml.includes('./venganza3d.js'));
+  indexHtml3d.includes('./vendor/three.min.js') && indexHtml3d.includes('./venganza3d.js'));
 const threeSize = fs.statSync(path.join(root, 'www/vendor/three.min.js')).size;
 check('Three.js local con licencia MIT y tamaño razonable',
   fs.readFileSync(path.join(root, 'www/vendor/three.min.js'), 'utf8').includes('SPDX-License-Identifier: MIT') &&
@@ -614,6 +615,52 @@ check('píldora se sincroniza al día 2', V3.state.toast === V3.state.dayTitle &
 V3.setDayStep(2, 0);
 check('píldora se sincroniza al día 3', V3.state.toast === V3.state.dayTitle && V3.state.toast.startsWith('Día 3'), V3.state.toast);
 
+/* ---------- Regreso a casa en 3D real (v1.6.0) ---------- */
+section('Regreso a casa en 3D real: mapeo nivel->escena y respaldo 2D');
+// Los 24 niveles mapean a objetos 3D sin perder ninguno del mundo.
+for (const mode of ['normal', 'kids', 'adult']) {
+  let okAll = true, detail = '';
+  for (let n = 1; n <= 24; n++) {
+    const w = T.buildLevel(n, mode);
+    const d = R3.describeLevel(w);
+    const pairs = [[d.plataformas, w.plats.length], [d.cajas, w.boxes.length],
+      [d.jabalies, w.enemies.length], [d.ventiladores, w.fans.length],
+      [d.ruedas, w.wheels.length], [d.pinchos, w.spikes.length],
+      [d.estrellas, w.stars.length], [d.resortes, w.springs.length],
+      [d.checkpoints, w.checkpoints.length], [d.boton, w.button ? 1 : 0],
+      [d.compuerta, w.gate ? 1 : 0], [d.casa, 1]];
+    if (!pairs.every(([a, b]) => a === b)) { okAll = false; detail = 'nivel ' + n; break; }
+  }
+  check('24 niveles mapean completos a la escena 3D (' + mode + ')', okAll, detail);
+}
+const d7 = R3.describeLevel(T.buildLevel(7, 'normal'));
+check('nivel 7 tiene caja, botón, compuerta y casa para el 3D',
+  d7.cajas >= 1 && d7.boton === 1 && d7.compuerta === 1 && d7.casa === 1, JSON.stringify(d7));
+// Sin WebGL (este entorno no carga Three.js) el render devuelve false
+// y game.js dibuja el Canvas 2D de siempre: el juego sigue jugable.
+check('sin WebGL el 3D devuelve false y queda el respaldo 2D',
+  R3.render({ world: T.world, player: T.player, level: 0, mode: 'normal' }) === false);
+T.setGameMode('normal'); T.startLevel(0); T.setRunning(true);
+T.draw();
+check('draw() con respaldo 2D no rompe el juego', T.state === 'playing');
+// Apagar el 3D se guarda y dispose() libera sin romper nada.
+R3.setEnabled(false);
+check('apagar el 3D se guarda en pou-regreso-3d', storage.get('pou-regreso-3d') === '0' && !R3.isEnabled());
+R3.dispose();
+check('dispose() sin escena activa es seguro', R3.active === false);
+R3.setEnabled(true);
+check('volver a encender el 3D se guarda', storage.get('pou-regreso-3d') === '1');
+// Salir al selector libera la escena 3D.
+T.showSelector();
+check('volver al selector libera la escena 3D', R3.active === false && T.state === 'selector');
+// HUD en español como la imagen aprobada.
+check('HUD español: NIVEL, PUNTOS, MODO GLOBO, SALTAR e INFLARSE',
+  indexHtml3d.includes('NIVEL') && indexHtml3d.includes('PUNTOS') &&
+  indexHtml3d.includes('MODO GLOBO') && indexHtml3d.includes('SALTAR') &&
+  indexHtml3d.includes('INFLARSE'));
+check('la capa 3D carga antes que game.js y Three.js va local',
+  indexHtml3d.indexOf('vendor/three.min.js') < indexHtml3d.indexOf('regreso3d.js') &&
+  indexHtml3d.indexOf('regreso3d.js') < indexHtml3d.indexOf('game.js'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);
