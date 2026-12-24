@@ -1,8 +1,8 @@
 {
   "name": "pou-de-regreso-a-casa-con-liam",
-  "version": "1.2.0",
+  "version": "1.5.0",
   "private": true,
-  "description": "Dos juegos en una app: Pou de regreso a casa con Liam y La venganza de Pou - HTML5 Canvas y Capacitor para Android",
+  "description": "Dos juegos en una app: Pou de regreso a casa con Liam y La venganza de Pou en primera persona 3D - HTML5 Canvas, Three.js y Capacitor para Android",
   "scripts": {
     "start": "npx serve www",
     "cap:sync": "cap sync android",
