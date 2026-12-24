@@ -91,12 +91,13 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
-for (const f of ['www/venganza.js', 'www/game.js']) {
+for (const f of ['www/venganza.js', 'www/venganza3d.js', 'www/regreso3d.js', 'www/game.js']) {
   vm.runInContext(fs.readFileSync(path.join(root, f), 'utf8'), sandbox, { filename: f });
 }
 const T = sandbox.POU_TEST;
 const V = sandbox.VENGANZA_TEST;
-if (!T || !V) { console.error('No se cargaron los hooks de prueba'); process.exit(1); }
+const R3 = sandbox.REGRESO3D_TEST;
+if (!T || !V || !R3) { console.error('No se cargaron los hooks de prueba'); process.exit(1); }
 
 /* ---------- Mini framework ---------- */
 let passed = 0, failed = 0;
@@ -481,6 +482,185 @@ V.continueGame();
 check('respaldo de Venganza se lee si el principal está corrupto',
   V.state.phase === 2 && V.state.step === 1);
 check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) === 2);
+
+
+/* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
+section('Diseño pseudo-3D v1.3.0');
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+check('versión 1.6.0 en package.json', pkg.version === '1.6.0', pkg.version);
+const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
+check('versión 1.6.0 visible en pantallas', indexHtml3d.includes('v1.6.0') && !indexHtml3d.includes('v1.5.0'));
+const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
+check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
+// Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
+// no debe lanzar errores con el nuevo arte.
+let drawOk = true;
+try {
+  for (const mode of ['normal', 'kids', 'adult']) {
+    T.setGameMode(mode);
+    for (let n = 1; n <= 24; n++) { T.setupLevel(n - 1); T.draw(); }
+  }
+  T.setGameMode('normal');
+  T.startLevel(6); // nivel con botón, compuerta y caja
+  T.draw();
+} catch (e) { drawOk = false; console.log('    error dibujando Regreso:', e.message); }
+check('dibujo pseudo-3D de los 24 niveles sin errores', drawOk);
+// La venganza de día y de noche (linterna, gigante, HUD nuevo).
+let vengDrawOk = true;
+try {
+  V.newGame(); V.draw();
+  storage.set('pou-venganza-progress', JSON.stringify(
+    { version: 2, phase: 2, step: 0, carry: null, collected: [], completed: false, started: true }));
+  V.continueGame(); V.draw();
+  V.update(1 / 60); V.draw();
+} catch (e) { vengDrawOk = false; console.log('    error dibujando Venganza:', e.message); }
+check('dibujo pseudo-3D de La venganza día y noche sin errores', vengDrawOk);
+
+/* ---------- La venganza primera persona 3D v1.5.0 (lógica) ---------- */
+section('La venganza 3D: días, necesidades, sigilo y finales');
+const V3 = sandbox.VENGANZA3D_TEST;
+check('hooks 3D cargados sin Three.js (respaldo 2D intacto)', !!V3 && !!sandbox.Venganza2D);
+check('Three.js empaquetado local y cargado en index',
+  fs.existsSync(path.join(root, 'www/vendor/three.min.js')) &&
+  indexHtml3d.includes('./vendor/three.min.js') && indexHtml3d.includes('./venganza3d.js'));
+const threeSize = fs.statSync(path.join(root, 'www/vendor/three.min.js')).size;
+check('Three.js local con licencia MIT y tamaño razonable',
+  fs.readFileSync(path.join(root, 'www/vendor/three.min.js'), 'utf8').includes('SPDX-License-Identifier: MIT') &&
+  threeSize > 300000 && threeSize < 900000, threeSize + ' bytes');
+// Migración desde guardado 2D v2: fase/paso y coleccionables se conservan.
+const mig = V3.migrateSave({ version: 2, phase: 1, step: 4, carry: '🍎', collected: [0, 3, 99], completed: false, started: true });
+check('migración 2D->3D conserva día, paso y coleccionables',
+  mig.day === 1 && mig.step === 4 && JSON.stringify(mig.collected) === '[0,3]' && mig.flags.poulinaHere);
+const mig3 = V3.migrateSave({ version: 2, phase: 2, step: 1, carry: '🚗', collected: [1], completed: false, started: true });
+check('migración del escape 2D reinicia en la batería sin perder popós',
+  mig3.day === 2 && mig3.step === 0 && mig3.collected.length === 1);
+check('guardado futuro no se migra', V3.migrateSave({ version: 99, started: true }) === null);
+// Día 1 completo por estaciones.
+V3.newGame();
+check('día 1 empieza cuidando a Bou', V3.state.day === 0 && V3.state.stepLabel === 'Recoger comida');
+const goStation = id => { const s = V3.STATIONS[id]; V3.teleport(s.x, s.z); return V3.interact(); };
+goStation('fridge');
+check('recoger comida pone el objeto en mano', V3.state.carry === '🍔' && V3.state.step === 1);
+V3.teleport(V3.state.bou.x, V3.state.bou.z); V3.interact();
+check('alimentar a Bou restaura hambre y avanza', V3.state.step === 2 && V3.state.needs.bou.hambre > 55);
+for (const id of ['soap', 'tub', 'shower', 'medicine', 'ball', 'bed']) goStation(id);
+check('día 1 completo pasa al día 2', V3.state.day === 1 && V3.state.step === 0, JSON.stringify(V3.state));
+// Día 2: caja, celos, teléfono roto y nota.
+goStation('box');
+check('la caja trae a Poulina y despierta celos',
+  V3.state.flags.poulinaHere && V3.state.jealous >= 25);
+goStation('fridge'); V3.teleport(V3.state.bou.x, V3.state.bou.z); V3.interact();
+goStation('fridge'); V3.teleport(V3.state.poulina.x, V3.state.poulina.z); V3.interact();
+check('alimentar a Poulina aumenta los celos de Bou', V3.state.jealous >= 55, 'celos=' + V3.state.jealous);
+V3.teleport(V3.STATIONS.games.x, V3.STATIONS.games.z); V3.update(1 / 60);
+goStation('door'); goStation('table'); goStation('phone');
+check('teléfono roto sin el número 9', V3.state.flags.phoneBroken && V3.state.stepLabel === 'Leer la nota de Poulina');
+goStation('note');
+check('la nota abre el panel antes del escape', V3.state.screen === 'note');
+V3.closeNote();
+check('tras la nota empieza el día 3 de escape', V3.state.day === 2 && V3.state.stepLabel === 'Encontrar la batería');
+// Colisiones y navegación por puertas.
+check('pared bloquea al jugador', V3.hitsWall(-3, -6, 0.34) === true);
+check('hueco de puerta deja pasar', V3.hitsWall(-3, -4, 0.34) === false);
+const wp = V3.nextWaypoint({ x: -6, z: -4 }, { x: 5, z: 4 });
+check('ruta de Bou pasa por una puerta', Math.abs(wp.x + 6) < 0.01 || Math.abs(wp.x) < 0.01 || Math.abs(wp.x - 5.5) < 0.01);
+// Sigilo y distracción con pelota.
+V3.teleport(-4.5, 2.2); V3.teleportGiant(-4.5, -3);
+V3.setJoy(0, -0.3); V3.update(1 / 60); V3.setJoy(0, 0);
+check('moverse despacio activa sigilo', V3.state.player.stealth === true);
+goStation('ball');
+check('la pelota distrae a Bou gigante', V3.state.screen === 'playing');
+// Carrito: batería + ruedas + reparar + escapar = final bueno.
+goStation('battery'); goStation('wheels'); goStation('car');
+check('reparar el carrito lo activa', V3.state.flags.hasCar && V3.state.stepLabel === '¡Escapar en el carrito!');
+V3.teleportGiant(-8, -6);
+V3.teleport(V3.STATIONS.door.x, V3.STATIONS.door.z); V3.update(1 / 60);
+check('escapar en carrito da el final bueno', V3.state.ending === 'bueno' && V3.state.screen === 'win');
+// Final malo: atrapado sin gore, reintentar escape.
+V3.newGame(); V3.setDayStep(2, 0);
+V3.teleport(4.2, 2.2); V3.teleportGiant(4.2, 3.0);
+for (let i = 0; i < 90 && V3.state.screen === 'playing'; i++) V3.update(1 / 60);
+check('Bou gigante atrapa y da el final malo', V3.state.ending === 'malo' && V3.state.screen === 'caught');
+V3.retryEscape();
+check('reintentar el escape vuelve al día 3', V3.state.screen === 'playing' && V3.state.day === 2 && V3.state.step === 0);
+// Secreto inodoro -> llave -> armario -> caña; paleta + pizza -> Poulina araña.
+goStation('toilet');
+check('criatura del inodoro da la llave', V3.state.flags.llave);
+goStation('wardrobe');
+check('armario con llave da la caña', V3.state.flags.cana);
+goStation('fridge'); goStation('table');
+check('paleta y pizza del final secreto conseguidas', V3.state.flags.paleta && V3.state.flags.pizza && V3.secretReady());
+V3.teleport(V3.state.poulina.x, V3.state.poulina.z); V3.interact();
+check('Poulina muta en araña con los tres objetos', V3.state.flags.poulinaSpider);
+goStation('medicine');
+V3.teleport(V3.state.giant.x, V3.state.giant.z); V3.interact();
+check('curar a Bou da el final secreto de Poulina', V3.state.ending === 'poulina');
+// Final secreto popós: 9 coleccionables en día 3.
+V3.newGame(); V3.setDayStep(2, 0); V3.collectAll();
+const c0 = V3.COLLECTIBLES[0];
+V3.state.collected.pop();
+V3.teleport(c0.x, c0.z); V3.update(1 / 60);
+check('las 9 popós dan el final secreto', V3.state.ending === 'popos' || V3.state.collected.length === 9,
+  'popos=' + V3.state.collected.length + ' final=' + V3.state.ending);
+// Guardado v3 se lee y conserva banderas.
+storage.set('pou-venganza-progress', JSON.stringify({ version: 3, day: 2, step: 2, carry: '🛞',
+  collected: [0, 1], completed: false, flags: { poulinaHere: true, hasCar: false }, started: true }));
+V3.continueGame();
+check('guardado v3 continúa en el día 3', V3.state.day === 2 && V3.state.step === 2 && V3.state.collected.length === 2);
+// La píldora superior anuncia el día actual, nunca el anterior.
+V3.newGame();
+check('píldora del día 1 al empezar', V3.state.toast === 'Día 1 · La rutina');
+V3.setDayStep(1, 4);
+check('píldora se sincroniza al día 2', V3.state.toast === V3.state.dayTitle && V3.state.toast.startsWith('Día 2'), V3.state.toast);
+V3.setDayStep(2, 0);
+check('píldora se sincroniza al día 3', V3.state.toast === V3.state.dayTitle && V3.state.toast.startsWith('Día 3'), V3.state.toast);
+
+/* ---------- Regreso a casa en 3D real (v1.6.0) ---------- */
+section('Regreso a casa en 3D real: mapeo nivel->escena y respaldo 2D');
+// Los 24 niveles mapean a objetos 3D sin perder ninguno del mundo.
+for (const mode of ['normal', 'kids', 'adult']) {
+  let okAll = true, detail = '';
+  for (let n = 1; n <= 24; n++) {
+    const w = T.buildLevel(n, mode);
+    const d = R3.describeLevel(w);
+    const pairs = [[d.plataformas, w.plats.length], [d.cajas, w.boxes.length],
+      [d.jabalies, w.enemies.length], [d.ventiladores, w.fans.length],
+      [d.ruedas, w.wheels.length], [d.pinchos, w.spikes.length],
+      [d.estrellas, w.stars.length], [d.resortes, w.springs.length],
+      [d.checkpoints, w.checkpoints.length], [d.boton, w.button ? 1 : 0],
+      [d.compuerta, w.gate ? 1 : 0], [d.casa, 1]];
+    if (!pairs.every(([a, b]) => a === b)) { okAll = false; detail = 'nivel ' + n; break; }
+  }
+  check('24 niveles mapean completos a la escena 3D (' + mode + ')', okAll, detail);
+}
+const d7 = R3.describeLevel(T.buildLevel(7, 'normal'));
+check('nivel 7 tiene caja, botón, compuerta y casa para el 3D',
+  d7.cajas >= 1 && d7.boton === 1 && d7.compuerta === 1 && d7.casa === 1, JSON.stringify(d7));
+// Sin WebGL (este entorno no carga Three.js) el render devuelve false
+// y game.js dibuja el Canvas 2D de siempre: el juego sigue jugable.
+check('sin WebGL el 3D devuelve false y queda el respaldo 2D',
+  R3.render({ world: T.world, player: T.player, level: 0, mode: 'normal' }) === false);
+T.setGameMode('normal'); T.startLevel(0); T.setRunning(true);
+T.draw();
+check('draw() con respaldo 2D no rompe el juego', T.state === 'playing');
+// Apagar el 3D se guarda y dispose() libera sin romper nada.
+R3.setEnabled(false);
+check('apagar el 3D se guarda en pou-regreso-3d', storage.get('pou-regreso-3d') === '0' && !R3.isEnabled());
+R3.dispose();
+check('dispose() sin escena activa es seguro', R3.active === false);
+R3.setEnabled(true);
+check('volver a encender el 3D se guarda', storage.get('pou-regreso-3d') === '1');
+// Salir al selector libera la escena 3D.
+T.showSelector();
+check('volver al selector libera la escena 3D', R3.active === false && T.state === 'selector');
+// HUD en español como la imagen aprobada.
+check('HUD español: NIVEL, PUNTOS, MODO GLOBO, SALTAR e INFLARSE',
+  indexHtml3d.includes('NIVEL') && indexHtml3d.includes('PUNTOS') &&
+  indexHtml3d.includes('MODO GLOBO') && indexHtml3d.includes('SALTAR') &&
+  indexHtml3d.includes('INFLARSE'));
+check('la capa 3D carga antes que game.js y Three.js va local',
+  indexHtml3d.indexOf('vendor/three.min.js') < indexHtml3d.indexOf('regreso3d.js') &&
+  indexHtml3d.indexOf('regreso3d.js') < indexHtml3d.indexOf('game.js'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

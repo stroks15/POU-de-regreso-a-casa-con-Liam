@@ -14,6 +14,8 @@
 <main id="game-shell">
   <section id="game-frame">
     <canvas id="game" width="960" height="720" aria-label="Juego de plataformas Pou"></canvas>
+    <div id="regreso3d-wrap" class="regreso3d-wrap hidden" aria-hidden="true"></div>
+    <div id="globo-badge" class="globo-badge hidden">🎈 MODO GLOBO</div>
 
     <!-- HUD superpuesto dentro del juego (parte superior) -->
     <div id="hud">
@@ -51,10 +53,10 @@
         <button id="choose-venganza-btn" class="game-card venganza">
           <span class="game-card-pou" aria-hidden="true"><span class="pou-eye left"></span><span class="pou-eye right"></span><span class="pou-mouth"></span></span>
           <span class="game-card-title">La venganza de Pou</span>
-          <span class="game-card-desc">Cuida a Pou y a Poulina… y de noche escapa de Pou gigante con el autito. Terror suave.</span>
+          <span class="game-card-desc">Primera persona 3D: cuida a Bou y a Poulina… y escapa de noche en el carrito. Terror suave.</span>
         </button>
       </div>
-      <p class="selector-version">v1.2.0 · Dos juegos en una app</p>
+      <p class="selector-version">v1.6.0 · Dos juegos en una app · Regreso y La venganza en 3D real</p>
     </div>
 
     <!-- Pantalla de título (como el original) -->
@@ -62,7 +64,7 @@
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
       <div id="logo-fallback" class="logo hidden">POU <span>DE REGRESO A CASA</span></div>
-      <div class="version">v1.2.0</div>
+      <div class="version">v1.6.0 · 3D real</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
@@ -154,7 +156,7 @@
     <div id="gyro-popup" class="overlay hidden">
       <div class="story-panel">
         <h2>¡FLOTAR CON GIROSCOPIO!</h2>
-        <p>Tu teléfono tiene giroscopio. Inclínalo a los lados para mover a Pou mientras flotas, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo usa el botón FLOTAR (o la tecla Z).</p>
+        <p>Tu teléfono tiene giroscopio. Inclínalo a los lados para mover a Pou mientras flotas, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo usa el botón INFLARSE (o la tecla Z).</p>
         <p class="small-note">Puedes cambiar entre giroscopio y botones cuando quieras en Ajustes ⚙.</p>
         <button id="gyro-use-btn" class="btn-yellow">📱 USAR GIROSCOPIO</button>
         <button id="gyro-buttons-btn" class="btn-green">👆 USAR BOTONES</button>
@@ -199,24 +201,40 @@
       </div>
       <div class="right-controls">
         <button id="jump-btn" class="touch-btn action" aria-label="Saltar">SALTAR</button>
-        <button id="float-btn" class="touch-btn action" aria-label="Flotar (tecla Z)" aria-pressed="false"><b>Z</b> FLOTAR</button>
+        <button id="float-btn" class="touch-btn action" aria-label="Inflarse para flotar (tecla Z)" aria-pressed="false">🎈 INFLARSE</button>
       </div>
     </div>
 
     <!-- La venganza de Pou: segundo juego, totalmente separado -->
     <section id="venganza-screen" class="venganza-screen hidden" aria-label="La venganza de Pou">
       <canvas id="venganza-canvas" width="960" height="720" aria-label="La venganza de Pou: casa por cuartos"></canvas>
+      <div id="veng3d-wrap" class="veng3d-wrap hidden" aria-label="La venganza de Pou en primera persona 3D"></div>
+      <div id="veng3d-hud" class="veng3d-hud hidden">
+        <div class="veng3d-tablet">
+          <b id="veng3d-day">Día 1 · La rutina</b>
+          <div id="veng3d-needs"></div>
+          <p id="veng3d-carry"></p>
+        </div>
+        <div class="veng3d-tasksbox">
+          <b>Tareas</b>
+          <ul id="veng3d-tasks"></ul>
+          <p id="veng3d-hint"></p>
+        </div>
+        <div class="veng3d-cross" aria-hidden="true">+</div>
+        <div id="veng3d-dialogue" class="veng3d-dialogue hidden" role="status" aria-live="polite"></div>
+      </div>
       <div id="veng-toast" class="toast hidden" role="status" aria-live="polite"></div>
       <button id="veng-pause-btn" class="hudbtn veng-pause" aria-label="Pausa">❚❚</button>
       <div id="veng-joy" class="veng-joy" aria-hidden="true"><div id="veng-joy-knob" class="veng-joy-knob"></div></div>
       <button id="veng-interact" class="veng-interact">INTERACTUAR</button>
       <div id="veng-menu" class="veng-panel">
         <h2 class="veng-title">LA VENGANZA<br>DE POU</h2>
-        <p class="veng-sub">Cuida a Pou… si te atreves. Terror suave.</p>
+        <p class="veng-sub">Primera persona 3D. Cuida a Bou… si te atreves. Terror suave.</p>
         <button id="veng-continue-btn" class="btn-yellow">▶ CONTINUAR</button>
         <button id="veng-new-btn" class="btn-green">★ NUEVA PARTIDA</button>
+        <button id="veng-2d-btn" class="btn-green">🗺️ VERSIÓN 2D CLÁSICA</button>
         <button id="veng-menu-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
-        <p class="small-note">Joystick para moverte · INTERACTUAR para recoger y cuidar · Teclado: flechas/WASD + E</p>
+        <p class="small-note">Joystick para moverte · arrastra para mirar · INTERACTUAR para cuidar · Teclado: WASD/flechas + E</p>
       </div>
       <div id="veng-pause" class="veng-panel hidden">
         <h2>PAUSA</h2>
@@ -232,13 +250,13 @@
         <button id="veng-note-close-btn" class="btn-yellow">SEGUIR…</button>
       </div>
       <div id="veng-caught" class="veng-panel caught hidden">
-        <h2 class="veng-caught-title">¡POU TE ATRAPÓ!</h2>
-        <p>Pou gigante te encontró en la oscuridad.</p>
+        <h2 id="veng-caught-title" class="veng-caught-title">¡POU TE ATRAPÓ!</h2>
+        <p id="veng-caught-text">Pou gigante te encontró en la oscuridad.</p>
         <button id="veng-caught-retry-btn" class="btn-yellow">↻ REINTENTAR EL ESCAPE</button>
         <button id="veng-caught-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
       </div>
       <div id="veng-win" class="veng-panel hidden">
-        <h2>🎉 ¡ESCAPASTE!</h2>
+        <h2 id="veng-win-title">🎉 ¡ESCAPASTE!</h2>
         <p id="veng-win-text">Escapaste de Pou gigante con el autito.</p>
         <button id="veng-win-again-btn" class="btn-yellow">★ JUGAR OTRA VEZ</button>
         <button id="veng-win-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
@@ -251,7 +269,10 @@
     </div>
   </section>
 </main>
+<script src="./vendor/three.min.js"></script>
 <script src="./venganza.js"></script>
+<script src="./venganza3d.js"></script>
+<script src="./regreso3d.js"></script>
 <script src="./game.js"></script>
 </body>
 </html>

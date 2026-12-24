@@ -312,3 +312,266 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px;
   .hudtop{font-size:12px}
   .mission-title{font-size:12px}
 }
+
+/* ---------- Diseño pseudo-3D profesional (v1.3.0) ----------
+   Tarjetas con profundidad, botones con bisel y brillo, HUD de
+   cristal y controles con volumen. Solo presentación: tamaños y
+   posiciones se conservan para no tapar el juego. */
+#game-shell{background:linear-gradient(180deg,#1a9be0,#7ed0f7 55%,#bfeaff)}
+.selector-overlay{background:
+  radial-gradient(120% 90% at 50% 0%,rgba(255,255,255,.28),rgba(255,255,255,0) 55%),
+  linear-gradient(180deg,rgba(10,60,110,.14),rgba(8,28,58,.5))}
+.selector-title{letter-spacing:.5px;
+  text-shadow:0 2px 0 #14507a,0 4px 0 rgba(10,50,90,.55),0 8px 18px rgba(0,30,60,.45)}
+.game-cards{perspective:1100px}
+.game-card{position:relative;overflow:hidden;border-radius:24px;
+  transform:rotateX(4deg);
+  box-shadow:0 7px 0 rgba(0,0,0,.32),0 18px 34px rgba(0,25,55,.42),
+    inset 0 2px 2px rgba(255,255,255,.75),inset 0 -14px 24px rgba(0,0,0,.16);
+  transition:transform .16s ease,box-shadow .16s ease,filter .16s ease}
+.game-card::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.42) 0%,rgba(255,255,255,.1) 34%,rgba(255,255,255,0) 52%)}
+.game-card::after{content:"";position:absolute;left:6%;right:6%;bottom:5px;height:14px;pointer-events:none;
+  border-radius:50%;background:radial-gradient(50% 100% at 50% 50%,rgba(0,0,0,.28),rgba(0,0,0,0) 72%)}
+.game-card:hover{transform:rotateX(1deg) translateY(-3px);filter:brightness(1.05);
+  box-shadow:0 10px 0 rgba(0,0,0,.3),0 24px 40px rgba(0,25,55,.45),
+    inset 0 2px 2px rgba(255,255,255,.8),inset 0 -14px 24px rgba(0,0,0,.16)}
+.game-card:active{transform:rotateX(5deg) translateY(3px);
+  box-shadow:0 3px 0 rgba(0,0,0,.32),0 10px 20px rgba(0,25,55,.4),
+    inset 0 2px 2px rgba(255,255,255,.7),inset 0 -10px 18px rgba(0,0,0,.18)}
+.game-card.regreso{background:linear-gradient(180deg,#d8f4ff 0%,#8fd8f7 42%,#63c74d 100%)}
+.game-card.venganza{background:
+  radial-gradient(90% 70% at 50% 18%,#4a3673 0%,rgba(74,54,115,0) 60%),
+  linear-gradient(180deg,#2b2140,#0d0919)}
+.game-card-logo{box-shadow:0 10px 22px rgba(0,40,80,.35),inset 0 0 0 2px rgba(255,255,255,.65)}
+.game-card-title{text-shadow:0 2px 0 rgba(255,255,255,.45),0 4px 10px rgba(0,30,60,.25)}
+.game-card.venganza .game-card-title{text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 16px rgba(192,132,252,.55)}
+.game-card-desc{text-shadow:0 1px 0 rgba(255,255,255,.4)}
+.game-card.venganza .game-card-desc{text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.game-card-pou{background:radial-gradient(circle at 34% 26%,#ffe3c2,#f2c79b 42%,#d99b66 78%,#b97f4e);
+  box-shadow:inset -14px -18px 28px rgba(120,70,25,.4),inset 10px 12px 22px rgba(255,255,255,.45),
+    0 16px 26px rgba(0,0,0,.55)}
+.game-card-pou .pou-eye{box-shadow:inset 0 -5px 8px rgba(120,150,175,.55),0 3px 6px rgba(0,0,0,.35)}
+.game-card-pou .pou-eye::after{background:radial-gradient(circle at 36% 32%,#ff8a75,#c81e1e 62%,#6d0d08);
+  box-shadow:0 0 10px rgba(232,60,40,.75)}
+.game-card-pou .pou-mouth{background:radial-gradient(60% 80% at 50% 30%,#9c4230,#5e1f10);
+  box-shadow:inset 0 4px 7px rgba(0,0,0,.5)}
+.selector-version{background:rgba(10,50,90,.55);border:1.5px solid rgba(255,255,255,.55);
+  border-radius:999px;padding:4px 16px;box-shadow:0 5px 14px rgba(0,30,60,.35),inset 0 1px 1px rgba(255,255,255,.6)}
+
+/* Botones principales con bisel, brillo y sombra de apoyo */
+.btn-yellow,.btn-green{position:relative;border-radius:14px;
+  box-shadow:0 4px 0 #a86f00,0 9px 18px rgba(0,30,60,.35),
+    inset 0 2px 2px rgba(255,255,255,.8),inset 0 -8px 14px rgba(160,95,0,.35);
+  text-shadow:0 1px 0 rgba(255,255,255,.55);
+  transition:transform .12s ease,box-shadow .12s ease,filter .12s ease}
+.btn-green{box-shadow:0 4px 0 #1f6b2c,0 9px 18px rgba(0,30,60,.35),
+    inset 0 2px 2px rgba(255,255,255,.65),inset 0 -8px 14px rgba(20,90,35,.4);
+  text-shadow:0 1.5px 2px rgba(10,60,25,.55)}
+.btn-yellow:hover,.btn-green:hover{filter:brightness(1.06)}
+.btn-yellow:active,.btn-green:active{transform:translateY(3px);
+  box-shadow:0 1px 0 rgba(0,0,0,.4),0 5px 10px rgba(0,30,60,.3),
+    inset 0 2px 2px rgba(255,255,255,.7),inset 0 -6px 10px rgba(0,0,0,.18)}
+.play-btn{background:radial-gradient(circle at 34% 28%,#ffd9a0,#ffb347 38%,#f5821f 72%,#c25a10);
+  box-shadow:0 6px 0 #9c4a08,0 14px 26px rgba(0,30,60,.45),
+    inset 0 3px 4px rgba(255,255,255,.75),inset 0 -12px 20px rgba(140,65,0,.45);
+  text-shadow:0 2.5px 3px rgba(120,55,0,.65);
+  transition:transform .12s ease,box-shadow .12s ease}
+.play-btn:hover{filter:brightness(1.07)}
+.play-btn:active{transform:translateY(4px);
+  box-shadow:0 2px 0 #9c4a08,0 8px 16px rgba(0,30,60,.4),
+    inset 0 3px 4px rgba(255,255,255,.7),inset 0 -9px 16px rgba(140,65,0,.4)}
+.title-logo,.mode-logo{box-shadow:0 16px 34px rgba(0,35,75,.45),
+  inset 0 0 0 2px rgba(255,255,255,.55)}
+.version{background:rgba(10,50,90,.5);border:1.5px solid rgba(255,255,255,.5);
+  border-radius:999px;padding:2px 14px;box-shadow:0 5px 14px rgba(0,30,60,.3),inset 0 1px 1px rgba(255,255,255,.55)}
+.mode-card{position:relative;overflow:hidden;border-radius:18px;
+  box-shadow:0 5px 0 #a86f00,0 14px 26px rgba(0,30,60,.38),
+    inset 0 2px 2px rgba(255,255,255,.75),inset 0 -12px 20px rgba(0,0,0,.16);
+  transition:transform .14s ease,box-shadow .14s ease,filter .14s ease}
+.mode-card::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(115deg,rgba(255,255,255,.4),rgba(255,255,255,0) 46%)}
+.mode-card.kids{box-shadow:0 5px 0 #1f6b2c,0 14px 26px rgba(0,30,60,.38),
+  inset 0 2px 2px rgba(255,255,255,.6),inset 0 -12px 20px rgba(15,80,30,.35)}
+.mode-card.adult{box-shadow:0 5px 0 #7a1500,0 14px 26px rgba(0,30,60,.38),
+  inset 0 2px 2px rgba(255,255,255,.55),inset 0 -12px 20px rgba(110,20,0,.4)}
+.mode-card:hover{transform:translateY(-3px);filter:brightness(1.06)}
+.mode-card:active{transform:translateY(3px)}
+.story-panel{background:linear-gradient(165deg,rgba(64,165,225,.96),rgba(24,105,175,.96) 55%,rgba(14,74,135,.97));
+  border-radius:22px;
+  box-shadow:0 8px 0 rgba(8,55,100,.55),0 22px 42px rgba(0,25,55,.5),
+    inset 0 2px 2px rgba(255,255,255,.6),inset 0 -16px 28px rgba(0,35,80,.35)}
+.level-grid button{border-radius:13px;
+  box-shadow:0 4px 0 #a86f00,0 9px 16px rgba(0,30,60,.32),
+    inset 0 2px 2px rgba(255,255,255,.8),inset 0 -9px 14px rgba(160,95,0,.32);
+  text-shadow:0 1.5px 0 rgba(255,255,255,.55);
+  transition:transform .12s ease,filter .12s ease}
+.level-grid button:not(.locked):hover{transform:translateY(-2px);filter:brightness(1.07)}
+.level-grid button.done{box-shadow:0 4px 0 #1f6b2c,0 9px 16px rgba(0,30,60,.32),
+  inset 0 2px 2px rgba(255,255,255,.6),inset 0 -9px 14px rgba(20,90,35,.38)}
+.level-grid button.locked{box-shadow:0 4px 0 #5d6b76,0 9px 16px rgba(0,30,60,.3),
+  inset 0 2px 2px rgba(255,255,255,.55),inset 0 -9px 14px rgba(60,75,90,.4)}
+
+/* HUD de cristal y controles táctiles con volumen */
+.mission-title{background:linear-gradient(180deg,#fff3a0,#ffd93b 55%,#f5b81e);
+  box-shadow:0 3px 0 #b25a0d,0 8px 16px rgba(0,35,75,.35),
+    inset 0 1.5px 1.5px rgba(255,255,255,.85),inset 0 -5px 9px rgba(180,110,0,.35)}
+.hudtop{background:rgba(10,55,100,.48);border:1.5px solid rgba(255,255,255,.45);
+  border-radius:999px;padding:4px 12px;
+  box-shadow:0 6px 16px rgba(0,35,75,.32),inset 0 1px 1px rgba(255,255,255,.5);
+  backdrop-filter:blur(3px)}
+.hudbtn{background:radial-gradient(circle at 34% 28%,#ffb347,#f5821f 68%,#c25a10);
+  box-shadow:0 3.5px 0 #9c4a08,0 8px 16px rgba(0,35,75,.4),
+    inset 0 2px 3px rgba(255,255,255,.7),inset 0 -7px 12px rgba(140,65,0,.45);
+  text-shadow:0 1.5px 2px rgba(120,55,0,.7)}
+.hudbtn:active{transform:translateY(2.5px);
+  box-shadow:0 1px 0 #9c4a08,0 5px 10px rgba(0,35,75,.35),inset 0 2px 3px rgba(255,255,255,.65)}
+.toast,.hint-bar,.rotate-hint{background:linear-gradient(180deg,rgba(46,120,180,.94),rgba(16,70,125,.94));
+  border:1.5px solid rgba(255,255,255,.55);border-radius:13px;
+  box-shadow:0 8px 20px rgba(0,30,60,.42),inset 0 1.5px 1.5px rgba(255,255,255,.55);
+  text-shadow:0 1.5px 2px rgba(5,40,75,.7)}
+.air-bar{box-shadow:inset 0 2px 4px rgba(0,0,0,.55),0 4px 10px rgba(0,35,75,.35)}
+#air-fill{background:linear-gradient(180deg,#c9f6ff,#5ec4f7 55%,#1a8fd6)}
+.touch-btn{border-radius:20px;border-color:rgba(255,255,255,.75);
+  background:linear-gradient(160deg,rgba(255,255,255,.42),rgba(160,215,250,.2) 45%,rgba(30,110,175,.3));
+  box-shadow:inset 0 2px 3px rgba(255,255,255,.65),inset 0 -10px 16px rgba(10,60,110,.35),
+    0 5px 0 rgba(10,55,100,.45),0 12px 22px rgba(0,30,60,.38);
+  text-shadow:0 2px 3px rgba(5,45,85,.75);backdrop-filter:blur(2.5px)}
+.touch-btn:active,.touch-btn.pressed{filter:brightness(1.3);
+  box-shadow:inset 0 2px 3px rgba(255,255,255,.7),inset 0 -7px 12px rgba(10,60,110,.4),
+    0 2px 0 rgba(10,55,100,.45),0 7px 14px rgba(0,30,60,.35)}
+#float-btn.on{background:linear-gradient(160deg,#fff3a0,#ffd93b 48%,#f5821f);
+  box-shadow:inset 0 2px 3px rgba(255,255,255,.85),inset 0 -10px 16px rgba(180,95,0,.4),
+    0 5px 0 rgba(140,75,0,.55),0 12px 24px rgba(120,60,0,.42);
+  text-shadow:0 1.5px 0 rgba(255,255,255,.6)}
+.joystick,.veng-joy{background:radial-gradient(circle at 50% 42%,rgba(255,255,255,.3),rgba(160,215,250,.12) 62%,rgba(20,80,140,.28));
+  border-color:rgba(255,255,255,.7);
+  box-shadow:inset 0 3px 8px rgba(255,255,255,.4),inset 0 -14px 24px rgba(8,50,95,.4),
+    0 12px 24px rgba(0,30,60,.4)}
+.joystick-knob,.veng-joy-knob{background:radial-gradient(circle at 34% 28%,#fff3a0,#ffd93b 42%,#f5821f 78%,#c25a10);
+  box-shadow:0 5px 0 rgba(140,75,0,.5),0 10px 18px rgba(0,30,60,.42),
+    inset 0 2.5px 3px rgba(255,255,255,.85),inset 0 -9px 14px rgba(150,75,0,.45)}
+
+/* La venganza: paneles y controles 3D */
+.venganza-screen{background:radial-gradient(110% 90% at 50% 0%,#3a2a55,#150e24 72%)}
+.veng-panel{background:linear-gradient(165deg,rgba(66,50,112,.96),rgba(30,21,58,.97) 55%,rgba(16,11,36,.98));
+  border-radius:24px;
+  box-shadow:0 8px 0 rgba(8,5,24,.65),0 26px 48px rgba(0,0,0,.6),
+    inset 0 2px 2px rgba(220,200,255,.55),inset 0 -18px 30px rgba(5,3,18,.55)}
+.veng-panel h2{text-shadow:0 2.5px 0 #4a2c6d,0 6px 16px rgba(0,0,0,.55)}
+.veng-title{text-shadow:0 3px 0 #4a2c6d,0 0 26px rgba(255,140,90,.45),0 10px 22px rgba(0,0,0,.6)}
+.veng-note-text{box-shadow:0 10px 22px rgba(0,0,0,.45),inset 0 2px 2px rgba(255,255,255,.8),
+  inset 0 -10px 18px rgba(190,150,80,.3);transform:rotate(-1.2deg)}
+.veng-interact{background:radial-gradient(circle at 34% 28%,#e8eef2,#9aa5ad 48%,#5d6b76 82%,#3d474f);
+  box-shadow:0 6px 0 rgba(10,8,30,.65),0 14px 26px rgba(0,0,0,.5),
+    inset 0 3px 4px rgba(255,255,255,.8),inset 0 -14px 22px rgba(25,35,45,.55);
+  text-shadow:0 2px 3px rgba(20,30,40,.75);
+  transition:filter .15s ease,box-shadow .15s ease}
+.veng-interact.ready{background:radial-gradient(circle at 34% 28%,#fff3a0,#ffd93b 42%,#f5821f 78%,#c25a10);
+  box-shadow:0 6px 0 rgba(140,75,0,.65),0 14px 28px rgba(160,80,0,.5),
+    0 0 26px rgba(255,190,60,.55),
+    inset 0 3px 4px rgba(255,255,255,.85),inset 0 -14px 22px rgba(150,75,0,.45);
+  text-shadow:0 1.5px 2px rgba(120,55,0,.7)}
+.veng-interact:active{transform:translateY(4px);
+  box-shadow:0 2px 0 rgba(10,8,30,.65),0 8px 16px rgba(0,0,0,.45),
+    inset 0 3px 4px rgba(255,255,255,.75),inset 0 -10px 16px rgba(0,0,0,.35)}
+
+/* Ajustes tras revisión visual de capturas v1.3.0 */
+.hint-bar{white-space:normal;line-height:1.3;max-width:min(92%,760px)}
+.game-card-logo{width:min(270px,78%);max-height:25vh;
+  background:linear-gradient(180deg,#a8e6ff,#7ed957)}
+#veng-toast{top:auto;bottom:58px}
+@media (orientation:landscape) and (max-height:500px){
+  .game-card-logo{max-height:22vh}
+  #veng-toast{bottom:48px}
+}
+
+/* Animaciones visuales v1.3.0 (respetan movimiento reducido) */
+@keyframes cardIn{from{opacity:0;transform:rotateX(14deg) translateY(26px)}to{opacity:1;transform:rotateX(4deg) translateY(0)}}
+@keyframes titleGlow{0%,100%{text-shadow:0 2px 0 #14507a,0 4px 0 rgba(10,50,90,.55),0 8px 18px rgba(0,30,60,.45)}
+  50%{text-shadow:0 2px 0 #14507a,0 4px 0 rgba(10,50,90,.55),0 0 26px rgba(255,240,170,.75)}}
+@keyframes playPulse{0%,100%{filter:brightness(1)}50%{filter:brightness(1.13)}}
+@keyframes shineSweep{0%{transform:translateX(-130%) skewX(-18deg)}55%,100%{transform:translateX(240%) skewX(-18deg)}}
+@keyframes toastIn{from{opacity:0;transform:translate(-50%,-12px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes panelIn{from{opacity:0;transform:translate(-50%,-46%) scale(.95)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.selector-title{animation:titleGlow 3.2s ease-in-out infinite}
+.game-card{animation:cardIn .55s cubic-bezier(.2,1.25,.35,1) both}
+.game-card.venganza{animation-delay:.12s}
+.game-card::before{animation:shineSweep 4.6s ease-in-out infinite}
+.game-card.venganza::before{animation-delay:2.3s}
+.play-btn{animation:playPulse 1.9s ease-in-out infinite}
+.toast:not(.hidden){animation:toastIn .28s cubic-bezier(.2,1.3,.35,1) both}
+.veng-panel:not(.hidden){animation:panelIn .34s cubic-bezier(.2,1.25,.35,1) both}
+.mode-card{animation:cardIn .45s cubic-bezier(.2,1.25,.35,1) both}
+.mode-card.kids{animation-delay:.08s}.mode-card.adult{animation-delay:.16s}
+
+.toast{top:112px}
+#veng-toast{top:auto}
+@media (orientation:landscape) and (max-height:500px){.toast{top:96px}#veng-toast{top:auto}}
+.toast{top:152px}
+#veng-toast{top:auto}
+@media (orientation:landscape) and (max-height:500px){.toast{top:134px}#veng-toast{top:auto}}
+
+/* ---------- La venganza primera persona 3D (v1.5.0) ---------- */
+.veng3d-wrap{position:absolute;inset:0;z-index:1;touch-action:none;background:#070a18}
+.veng3d-wrap canvas{width:100%;height:100%;display:block}
+.veng3d-hud{position:absolute;inset:0;z-index:7;pointer-events:none}
+.veng3d-tablet{position:absolute;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));
+  width:min(300px,42vw);padding:8px 11px;border-radius:16px;color:#fff;
+  background:linear-gradient(165deg,rgba(38,30,66,.88),rgba(16,12,34,.9));
+  border:2px solid rgba(190,170,255,.65);box-shadow:0 10px 26px rgba(0,0,0,.5),inset 0 1px 1px rgba(255,255,255,.35);
+  font-size:12px}
+.veng3d-tablet>b{color:#ffe27a;font-size:14px}
+.veng3d-pet{margin-top:5px}
+.veng3d-pet>b{color:#ffd9ec;margin-right:4px}
+.veng3d-need{display:inline-flex;align-items:center;gap:3px;margin:2px 5px 0 0}
+.veng3d-need i{font-style:normal;opacity:.85}
+.veng3d-need em{display:inline-block;width:42px;height:7px;border-radius:99px;background:rgba(255,255,255,.18);overflow:hidden}
+.veng3d-need u{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#7ee08a,#ffd93b)}
+.veng3d-tablet p{margin:5px 0 0;font-weight:800}
+.veng3d-tasksbox{position:absolute;top:calc(10px + env(safe-area-inset-top));right:calc(64px + env(safe-area-inset-right));
+  width:min(270px,38vw);padding:8px 12px;border-radius:16px;color:#fff;
+  background:linear-gradient(165deg,rgba(38,30,66,.86),rgba(16,12,34,.9));
+  border:2px solid rgba(190,170,255,.55);box-shadow:0 10px 26px rgba(0,0,0,.5);font-size:12.5px}
+.veng3d-tasksbox>b{color:#ffe27a}
+.veng3d-tasksbox ul{margin:4px 0;padding:0;list-style:none;line-height:1.45}
+.veng3d-tasksbox li.done{color:#8fd07e;text-decoration:line-through}
+.veng3d-tasksbox li.now{font-weight:900;color:#fff}
+.veng3d-tasksbox li:not(.done):not(.now){opacity:.6}
+.veng3d-tasksbox p{margin:4px 0 0;color:#ffe9a0;font-weight:700}
+.veng3d-cross{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  color:rgba(255,255,255,.85);font-size:22px;font-weight:300;text-shadow:0 1px 4px #000}
+.veng3d-dialogue{position:absolute;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));
+  transform:translateX(-50%);width:min(620px,72vw);padding:9px 16px 11px;border-radius:16px;color:#fff;
+  background:linear-gradient(165deg,rgba(24,18,48,.94),rgba(10,8,26,.95));
+  border:2px solid rgba(255,226,122,.7);box-shadow:0 14px 34px rgba(0,0,0,.6);text-align:center}
+.veng3d-dialogue b{display:inline-block;padding:1px 12px;border-radius:99px;background:#6a4a9e;color:#ffe9f5;font-size:12px}
+.veng3d-dialogue p{margin:5px 0 0;font-size:clamp(14px,2.4vw,19px);font-weight:800;line-height:1.35}
+.veng3d-dialogue mark{background:none;color:#ffd93b}
+.veng3d-dialogue .dim{opacity:.45}
+@media (orientation:landscape) and (max-height:500px){
+  .veng3d-tablet{width:min(260px,40vw);font-size:10.5px;padding:6px 9px}
+  .veng3d-need em{width:30px}
+  .veng3d-tasksbox{width:min(230px,34vw);font-size:11px;padding:6px 9px}
+  .veng3d-dialogue{bottom:8px;padding:6px 12px 8px}
+}
+
+.venganza-screen #veng-toast{top:calc(12px + env(safe-area-inset-top));bottom:auto;z-index:11}
+@media (orientation:landscape) and (max-height:500px){
+  .veng-panel{gap:3px;padding:9px 18px}
+  .veng-title{font-size:25px}
+  .veng-panel .btn-yellow,.veng-panel .btn-green{padding:7px 18px;font-size:14px}
+  .veng-sub{font-size:13px}
+}
+
+/* Regreso a casa en 3D real (v1.6.0): lienzo WebGL sobre el 2D,
+   bajo HUD/controles/overlays y sin capturar toques (el apuntado
+   Kids sigue llegando al canvas). */
+.regreso3d-wrap{position:absolute;inset:0;z-index:1;pointer-events:none;background:#2aa9f2}
+.regreso3d-wrap canvas{width:100%;height:100%;display:block}
+.globo-badge{position:absolute;top:52px;left:10px;z-index:4;pointer-events:none;
+  background:linear-gradient(160deg,rgba(110,205,250,.94),rgba(18,96,160,.94));
+  border:1.6px solid rgba(255,255,255,.85);border-radius:14px;color:#fff;
+  font-weight:1000;font-size:13px;letter-spacing:.6px;padding:6px 14px;
+  box-shadow:0 3px 10px rgba(10,50,90,.4);text-shadow:0 1px 2px rgba(10,50,90,.7)}
+#game-shell.selector-mode .globo-badge,#game-shell.venganza-mode .globo-badge{display:none!important}
