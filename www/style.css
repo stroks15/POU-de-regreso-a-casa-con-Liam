@@ -575,3 +575,69 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px;
   font-weight:1000;font-size:13px;letter-spacing:.6px;padding:6px 14px;
   box-shadow:0 3px 10px rgba(10,50,90,.4);text-shadow:0 1px 2px rgba(10,50,90,.7)}
 #game-shell.selector-mode .globo-badge,#game-shell.venganza-mode .globo-badge{display:none!important}
+
+/* v1.7.0 arquitectura unificada: subtítulos, correr/agacharse, días */
+.game-card-sub{font-size:clamp(11px,1.8vw,14px);font-weight:1000;letter-spacing:.4px;text-transform:uppercase;opacity:.92}
+.veng-actions{position:absolute;right:calc(14px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));z-index:8;display:flex;align-items:flex-end;gap:8px}
+.veng-actions .veng-interact{position:static}
+.veng-action-btn{width:76px;height:76px;border-radius:50%;border:3px solid rgba(255,255,255,.85);cursor:pointer;
+  font-weight:1000;font-size:12px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);
+  background:radial-gradient(circle at 34% 28%,#9fd8ff,#2f7fc4 55%,#174a7d);box-shadow:0 6px 16px rgba(0,0,0,.45)}
+.veng-action-btn.on,.veng-action-btn:active{background:radial-gradient(circle at 34% 28%,#fff3a0,#ffb52e 55%,#c25a10);transform:translateY(2px)}
+.venganza-screen:not([data-screen="playing"]) .veng-actions{display:none!important}
+.veng3d-status{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);z-index:7;display:flex;gap:10px;align-items:center;
+  background:rgba(16,20,44,.62);border:1.5px solid rgba(255,255,255,.45);border-radius:999px;padding:5px 12px;color:#fff;font-weight:900;font-size:13px}
+.veng3d-stamina{display:flex;align-items:center;gap:6px}
+.veng3d-stamina i{font-style:normal}
+.veng3d-stamina em{display:block;width:86px;height:9px;border-radius:99px;background:rgba(255,255,255,.25);overflow:hidden}
+.veng3d-stamina u{display:block;height:100%;width:100%;background:linear-gradient(90deg,#7ed957,#ffd93b);border-radius:99px}
+.veng-days{display:flex;gap:6px;align-items:center;justify-content:center;font-weight:1000}
+.veng-day-btn{padding:7px 12px!important}
+.veng-day-btn:disabled{opacity:.42;filter:grayscale(.7);cursor:not-allowed}
+@media (orientation:landscape) and (max-height:500px){
+  .veng-action-btn{width:62px;height:62px;font-size:10px}
+  .veng3d-status{bottom:4px;padding:3px 9px;font-size:11px}
+  .veng-panel{gap:2px}
+}
+/* Ajustes v1.7.0 tras capturas: menú completo en horizontal bajo */
+.veng-panel{max-height:96%;overflow-y:auto}
+.veng-action-btn{font-size:10.5px;letter-spacing:-.2px}
+.veng3d-dialogue{bottom:52px!important}
+@media (orientation:landscape) and (max-height:500px){
+  .veng-panel{padding:8px 16px;gap:2px}
+  .veng-title{font-size:21px}
+  .veng-sub{font-size:12px;margin-bottom:4px}
+  .veng-panel .btn-yellow,.veng-panel .btn-green{padding:5px 16px;font-size:13px}
+  .veng3d-dialogue{bottom:44px!important}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .veng-title{font-size:18px}
+  .veng-title br{display:none}
+  .veng-sub{display:none}
+  .veng-panel .small-note{margin:0;font-size:11px}
+}
+/* Corrección visual v1.7.0: AGACHARSE completo y aviso sin tapar Tareas.
+   El texto desbordaba el círculo de 62px y quedaba bajo CORRER; la
+   píldora centrada arriba invadía el panel de Tareas en 844×390. */
+.veng-actions{gap:10px}
+.veng-action-btn{flex:0 0 auto;padding:2px}
+#veng-crouch-btn{font-size:9.5px;letter-spacing:-.5px}
+.venganza-screen #veng-toast{top:auto;bottom:calc(126px + env(safe-area-inset-bottom));
+  max-width:min(430px,58vw)}
+@media (orientation:portrait){
+  .venganza-screen #veng-toast{bottom:calc(150px + env(safe-area-inset-bottom))}
+}
+@media (orientation:landscape) and (max-height:500px){
+  .veng-action-btn{width:66px;height:66px;font-size:10px}
+  #veng-crouch-btn{font-size:9px}
+}
+
+/* v1.8.0 Fase 3: transiciones suaves entre pantallas y feedback
+   táctil inmediato en botones (visual; el sonido ya existía). */
+@keyframes pantallaEntra{from{opacity:0;transform:scale(1.015)}to{opacity:1;transform:scale(1)}}
+.overlay:not(.hidden){animation:pantallaEntra .28s ease both}
+button{transition:transform .12s ease,filter .12s ease,box-shadow .12s ease}
+button:active{filter:brightness(1.12)}
+.btn-green:active,.btn-yellow:active,.play-btn:active,.mode-card:active{transform:translateY(2px) scale(.98)}
+.veng-action-btn:active,.veng-btn:active{transform:scale(.94);filter:brightness(1.18)}
+#regreso3d-wrap canvas,#veng3d-wrap canvas{animation:pantallaEntra .35s ease both}

@@ -487,9 +487,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 1.6.0 en package.json', pkg.version === '1.6.0', pkg.version);
+check('versión 1.8.0 en package.json', pkg.version === '1.8.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 1.6.0 visible en pantallas', indexHtml3d.includes('v1.6.0') && !indexHtml3d.includes('v1.5.0'));
+check('versión 1.8.0 visible en pantallas', indexHtml3d.includes('v1.8.0') && !indexHtml3d.includes('v1.7.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -543,7 +543,12 @@ goStation('fridge');
 check('recoger comida pone el objeto en mano', V3.state.carry === '🍔' && V3.state.step === 1);
 V3.teleport(V3.state.bou.x, V3.state.bou.z); V3.interact();
 check('alimentar a Bou restaura hambre y avanza', V3.state.step === 2 && V3.state.needs.bou.hambre > 55);
-for (const id of ['soap', 'tub', 'shower', 'medicine', 'ball', 'bed']) goStation(id);
+check('la comida se lanza a la boca y Bou mastica', V3.state.foodThrow === true && V3.state.chewing === true);
+goStation('soap'); goStation('tub');
+check('bañar frota con la esponja antes de completar', V3.state.scrubbing === true && V3.state.step === 3);
+for (let i = 0; i < 180; i++) V3.update(1 / 60);
+check('terminar de frotar completa el baño', V3.state.scrubbing === false && V3.state.step === 4);
+for (const id of ['shower', 'medicine', 'ball', 'bed']) goStation(id);
 check('día 1 completo pasa al día 2', V3.state.day === 1 && V3.state.step === 0, JSON.stringify(V3.state));
 // Día 2: caja, celos, teléfono roto y nota.
 goStation('box');
@@ -615,7 +620,68 @@ check('píldora se sincroniza al día 2', V3.state.toast === V3.state.dayTitle &
 V3.setDayStep(2, 0);
 check('píldora se sincroniza al día 3', V3.state.toast === V3.state.dayTitle && V3.state.toast.startsWith('Día 3'), V3.state.toast);
 
-/* ---------- Regreso a casa en 3D real (v1.6.0) ---------- */
+/* ---------- Arquitectura unificada v1.7.0 ---------- */
+section('Venganza v1.7.0: correr, agacharse, días y contrarreloj');
+// Correr gasta energía; agacharse es sigilo y recupera.
+V3.newGame(); V3.setDayStep(2, 0); V3.teleport(4.2, 2.2); V3.teleportGiant(-8, -6);
+V3.setJoy(0, -1); V3.setRun(true);
+const posRun0 = { ...V3.state.player };
+for (let i = 0; i < 60; i++) V3.update(1 / 60);
+check('correr mueve más rápido y gasta energía',
+  Math.hypot(V3.state.player.x - posRun0.x, V3.state.player.z - posRun0.z) > 2.2 && V3.state.stamina < 85,
+  'energia=' + V3.state.stamina);
+V3.setRun(false); V3.setCrouch(true);
+const stamCrouch = V3.state.stamina;
+for (let i = 0; i < 60; i++) V3.update(1 / 60);
+check('agacharse activa sigilo y recupera energía',
+  V3.state.crouching && V3.state.player.stealth && V3.state.stamina > stamCrouch);
+V3.setJoy(0, 0); V3.setCrouch(false);
+// Ruido: corriendo Bou detecta desde lejos; agachado, no.
+V3.teleport(4.2, 2.2); V3.teleportGiant(4.2, -6);
+V3.setJoy(0, -1); V3.setRun(true); V3.setStamina(100);
+const giantRun0 = { ...V3.state.giant };
+for (let i = 0; i < 30; i++) V3.update(1 / 60);
+check('correr de noche hace ruido y Bou se acerca', V3.state.giant.z > giantRun0.z + 0.3,
+  'giant z ' + giantRun0.z + '->' + V3.state.giant.z);
+V3.setRun(false); V3.teleport(4.2, 2.2); V3.teleportGiant(4.2, -6); V3.setCrouch(true);
+const giantCrouch0 = { ...V3.state.giant };
+for (let i = 0; i < 30; i++) V3.update(1 / 60);
+check('agachado Bou no detecta desde lejos', Math.abs(V3.state.giant.z - giantCrouch0.z) < 1.2);
+V3.setJoy(0, 0); V3.setCrouch(false);
+// Parpadeo progresivo: en día 2/3 la luz a veces baja.
+V3.setDayStep(1, 0);
+let flickered = false;
+for (let i = 0; i < 600; i++) { V3.update(1 / 60); if (V3.state.flicker < 1) flickered = true; }
+check('luces parpadeantes en el día 2', flickered);
+// Selector de días según desbloqueo.
+V3.newGame(); V3.setUnlockedDay(0);
+check('día bloqueado no se puede elegir', V3.startDay(2, false) === false && V3.state.day === 0);
+V3.setUnlockedDay(2);
+check('día desbloqueado se puede elegir', V3.startDay(1, false) === true && V3.state.day === 1);
+// Contrarreloj: cronómetro y mejor tiempo guardado al escapar.
+check('contrarreloj empieza en el día 3 con cronómetro', V3.startDay(2, true) === true && V3.state.timeTrial);
+for (let i = 0; i < 120; i++) V3.update(1 / 60);
+check('el cronómetro del escape avanza', V3.state.escapeTime > 1.5, 't=' + V3.state.escapeTime);
+goStation('battery'); goStation('wheels'); goStation('car');
+V3.teleportGiant(-8, -6);
+V3.teleport(V3.STATIONS.door.x, V3.STATIONS.door.z); V3.update(1 / 60);
+check('escapar en contrarreloj guarda el mejor tiempo',
+  V3.state.ending === 'bueno' && V3.state.bestEscapeTime > 0 && V3.state.lastEscapeTime > 0,
+  'record=' + V3.state.bestEscapeTime);
+check('formato de tiempo en español legible', V3.fmtTime(65.25) === '1:05.3', V3.fmtTime(65.25));
+// Dispose al salir: seguro sin escena y deja el 3D liberado.
+V3.disposeScene();
+check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
+// HUD y menú nuevos en español.
+check('botones CORRER/AGACHARSE, días y contrarreloj en index',
+  indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
+  indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
+  indexHtml3d.includes('v1.8.0'));
+check('ARQUITECTURA.md documenta módulos y compilación',
+  fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
+  fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
+
+/* ---------- Regreso a casa en 3D real (v1.7.0) ---------- */
 section('Regreso a casa en 3D real: mapeo nivel->escena y respaldo 2D');
 // Los 24 niveles mapean a objetos 3D sin perder ninguno del mundo.
 for (const mode of ['normal', 'kids', 'adult']) {
@@ -661,6 +727,46 @@ check('HUD español: NIVEL, PUNTOS, MODO GLOBO, SALTAR e INFLARSE',
 check('la capa 3D carga antes que game.js y Three.js va local',
   indexHtml3d.indexOf('vendor/three.min.js') < indexHtml3d.indexOf('regreso3d.js') &&
   indexHtml3d.indexOf('regreso3d.js') < indexHtml3d.indexOf('game.js'));
+
+/* ---------- Fase 3 v1.8.0: rendimiento medido ---------- */
+section('Fase 3 v1.8.0: instancing, precompilación y presupuestos');
+const regresoSrc = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+const venganzaSrc = fs.readFileSync(path.join(root, 'www/venganza3d.js'), 'utf8');
+const arq = fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8');
+// Presupuesto medido en playtest headless WebGL (844x390): Regreso N7
+// 278->140 llamadas, Venganza 69->51 (día) y 75->57 (noche). En este
+// stub sin WebGL no hay renderer.info, así que se protege el código
+// que logró esos números y el registro en ARQUITECTURA.md.
+check('presupuesto de draw calls registrado antes/después',
+  arq.includes('278') && arq.includes('**140**') && arq.includes('**51**') && arq.includes('**57**'));
+check('Regreso usa InstancedMesh en pinos, pinchos, nubes, árboles y hierba',
+  (regresoSrc.match(/new THREE\.InstancedMesh/g) || []).length >= 7);
+check('La venganza instancia las baldosas y cachea geometrías',
+  venganzaSrc.includes('new THREE.InstancedMesh') && venganzaSrc.includes('geoCache'));
+check('plataforma con material único, sin arreglo de 6 caras',
+  !regresoSrc.includes('repeatMat(MAT.dirtDark, depth / 90') &&
+  regresoSrc.includes('losas de hierba') === false || regresoSrc.includes('Losa de hierba'));
+check('pixelRatio móvil con tope 1.5 en ambos juegos',
+  regresoSrc.includes('devicePixelRatio || 1, 1.5') &&
+  venganzaSrc.includes('devicePixelRatio || 1, 1.5') &&
+  !regresoSrc.includes('devicePixelRatio || 1, 1.75') &&
+  !venganzaSrc.includes('devicePixelRatio || 1, 1.75'));
+check('precompilación de escena al entrar a cada juego',
+  regresoSrc.includes('renderer.compile(scene, camera)') &&
+  venganzaSrc.includes('renderer.compile(scene, camera)'));
+check('diagnóstico renderer.info expuesto en ambos juegos',
+  typeof R3.diagnostics === 'function' && R3.diagnostics() === null &&
+  typeof V3.diagnostics === 'function' && V3.diagnostics() === null);
+check('sin asignaciones nuevas por frame en syncScene de La venganza',
+  venganzaSrc.includes('tmpFwd.set(0, 0, -1)'));
+check('transiciones y feedback táctil en CSS',
+  css.includes('pantallaEntra') && css.includes('.veng-action-btn:active'));
+check('inventario game-forge documentado con omisiones',
+  arq.includes('game-forge') && arq.includes('performance-optimization') &&
+  arq.includes('Descartado con razón'));
+R3.dispose(); V3.disposeScene();
+check('dispose de ambos juegos sigue seguro tras optimizar',
+  R3.active === false && V3.state.threeOK === false);
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

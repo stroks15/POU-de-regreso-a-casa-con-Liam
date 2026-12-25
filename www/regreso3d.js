@@ -56,6 +56,7 @@
   try { enabled = localStorage.getItem('pou-regreso-3d') !== '0'; } catch (e) {}
   var failed = false;          // WebGL no disponible: respaldo 2D
   var renderer = null, scene = null, camera = null, wrap = null;
+  var compiledScenes = 0;
   var builtFor = null;         // mundo para el que se construyó la escena
   var builtKey = '';
   var dyn = null;              // referencias a objetos que se mueven
@@ -287,12 +288,21 @@
     m.castShadow = true; m.receiveShadow = true;
     return m;
   }
+  var repeatCache = {};
   function repeatMat(base, rx, ry) {
-    var m = base.clone();
-    m.map = base.map.clone();
-    m.map.needsUpdate = true;
-    m.map.repeat.set(Math.max(1, rx), Math.max(1, ry));
-    return m;
+    // Caché por material y repetición redondeada a medios pasos:
+    // antes cada plataforma clonaba su textura (37 en memoria).
+    var qx = Math.max(1, Math.round(rx * 2) / 2);
+    var qy = Math.max(1, Math.round(ry * 2) / 2);
+    var key = base.uuid + ':' + qx + 'x' + qy;
+    if (!repeatCache[key]) {
+      var m = base.clone();
+      m.map = base.map.clone();
+      m.map.needsUpdate = true;
+      m.map.repeat.set(qx, qy);
+      repeatCache[key] = m;
+    }
+    return repeatCache[key];
   }
 
   /* ---------- Piezas de la escena ---------- */
@@ -308,27 +318,23 @@
       g.add(body);
       for (var i = 0; i < Math.floor(w / 46); i++) { // tablones
         var plank = mesh(GEO.box, MAT.wood, X(x + 24 + i * 46), Y(y) + 2, -18, 40, 5, 44);
-        plank.castShadow = true; plank.receiveShadow = true;
+        plank.receiveShadow = true;
         g.add(plank);
       }
       return g;
     }
-    var mats = [
-      repeatMat(MAT.dirtDark, depth / 90, h / 90),  // lateral derecho (sombra)
-      repeatMat(MAT.dirtDark, depth / 90, h / 90),  // lateral izquierdo
-      repeatMat(MAT.grass, w / 80, depth / 80),     // cara superior hierba
-      MAT.dirtDark,                                  // abajo
-      repeatMat(MAT.dirt, w / 110, h / 110),        // frente tierra
-      MAT.dirtDark,                                  // atrás
-    ];
-    body = texturedBox(w, h, depth, mats);
+    // Un solo material: el arreglo de 6 caras costaba 6 draw calls
+    // por plataforma (y 6 más en el pase de sombras).
+    body = texturedBox(w, h, depth, repeatMat(MAT.dirt, w / 110, h / 110));
     // La cara frontal queda en z=0 y la profundidad va hacia atrás:
     // la silueta jugable es el rectángulo exacto del nivel.
     body.position.set(X(x + w / 2), Y(y + h / 2), -depth / 2);
     g.add(body);
     // Borde de hierba que cuelga un poco por el frente, como la imagen.
-    var lip = mesh(GEO.box, MAT.grass, X(x + w / 2), Y(y) - 3, 2, w, 9, 10);
-    lip.castShadow = true; lip.receiveShadow = true;
+    // Losa de hierba sobre la cara superior + borde que cuelga al frente.
+    var lip = mesh(GEO.box, repeatMat(MAT.grass, w / 80, depth / 80),
+      X(x + w / 2), Y(y) - 3, -depth / 2 + 6, w, 9, depth + 12);
+    lip.receiveShadow = true;
     g.add(lip);
     if (ground) { // sendero de tierra sobre el suelo
       var path = new THREE.Mesh(new THREE.PlaneGeometry(w, 64),
@@ -342,12 +348,17 @@
     if (!ground && h >= 20) {
       var r = rng(x * 7 + y * 13 + w);
       var nRoots = Math.min(7, Math.floor(w / 55));
-      for (var k = 0; k < nRoots; k++) {
-        var root = mesh(GEO.cone, MAT.trunk,
-          X(x + 14 + r() * (w - 28)), Y(y + h) - 7 - r() * 8, -8 - r() * 26,
-          3 + r() * 3, 16 + r() * 20, 3 + r() * 3);
-        root.rotation.x = Math.PI; // punta hacia abajo
-        g.add(root);
+      if (nRoots > 0) {
+        var roots = new THREE.InstancedMesh(GEO.cone, MAT.trunk, nRoots);
+        var rm4 = new THREE.Matrix4(), rq = new THREE.Quaternion()
+          .setFromEuler(new THREE.Euler(Math.PI, 0, 0)); // punta hacia abajo
+        for (var k = 0; k < nRoots; k++) {
+          rm4.compose(
+            new THREE.Vector3(X(x + 14 + r() * (w - 28)), Y(y + h) - 7 - r() * 8, -8 - r() * 26),
+            rq, new THREE.Vector3(3 + r() * 3, 16 + r() * 20, 3 + r() * 3));
+          roots.setMatrixAt(k, rm4);
+        }
+        g.add(roots);
       }
     }
     return g;
@@ -380,7 +391,7 @@
     var g = new THREE.Group();
     var baseY = Y(platY);
     // Paredes crema con volumen (la puerta jugable sigue en su sitio).
-    var walls = texturedBox(150, 104, 84, [MAT.creamSide, MAT.creamSide, MAT.cream, MAT.creamSide, MAT.cream, MAT.creamSide]);
+    var walls = texturedBox(150, 104, 84, MAT.cream);
     walls.position.set(X(hx), baseY + 52, -46);
     g.add(walls);
     // Tejado rojo de tejas: dos faldones + frontón triangular.
@@ -440,10 +451,8 @@
     g.add(step);
     [-58, 58].forEach(function (dx) {
       var pot = mesh(GEO.cylinder, std2(0xb3542e), X(hx) + dx, baseY + 11, 4, 13, 22, 13);
-      pot.castShadow = true;
       g.add(pot);
       var bush = mesh(GEO.sphereLow, MAT.leaf, X(hx) + dx, baseY + 30, 4, 17, 14, 15);
-      bush.castShadow = true;
       g.add(bush);
       for (var f = 0; f < 5; f++) {
         var a = f * 1.7 + dx;
@@ -453,7 +462,6 @@
     });
     for (var p = 0; p < 4; p++) {
       var post = mesh(GEO.box, MAT.wood, X(hx) + 92 + p * 24, baseY + 20, -6, 7, 40, 7);
-      post.castShadow = true;
       g.add(post);
     }
     var rail = mesh(GEO.box, MAT.wood, X(hx) + 128, baseY + 30, -6, 86, 6, 5);
@@ -615,7 +623,6 @@
     for (var i = 0; i < nBars; i++) {
       var bx = cx - w / 2 + 12 + (w - 24) * (i / (nBars - 1));
       var bar = mesh(GEO.cylinder, MAT.metal, bx, baseY + h / 2, 6, 3.2, h - 18, 3.2);
-      bar.castShadow = true;
       bars.add(bar);
     }
     g.add(bars);
@@ -706,33 +713,39 @@
     });
     conesNear.count = nearIdx; conesFar.count = farIdx;
     g.add(trunks); g.add(conesNear); g.add(conesFar);
-    // Árboles redondos entre los pinos.
+    // Árboles redondos entre los pinos (instanciados: 2 draw calls).
+    var treeTrunks = new THREE.InstancedMesh(GEO.cylinder, MAT.trunk, 7);
+    var treeBlobs = new THREE.InstancedMesh(GEO.sphereLow, MAT.leaf, 28);
+    var blobIdx = 0;
     for (var t = 0; t < 7; t++) {
       var tx = -560 + t * 185 + r() * 60, tz = -150 - r() * 50, ts = 0.8 + r() * 0.5;
-      var trunk = mesh(GEO.cylinder, MAT.trunk, tx, -300 + 26 * ts, tz, 7 * ts, 54 * ts, 7 * ts);
-      g.add(trunk);
+      m4.compose(pos.set(tx, -300 + 26 * ts, tz), q, scl.set(7 * ts, 54 * ts, 7 * ts));
+      treeTrunks.setMatrixAt(t, m4);
       for (var b = 0; b < 4; b++) {
-        var blob = mesh(GEO.sphereLow, MAT.leaf,
-          tx + (r() - 0.5) * 52 * ts, -300 + (74 + r() * 30) * ts, tz + (r() - 0.5) * 18,
-          (34 + r() * 16) * ts, (28 + r() * 12) * ts, 26 * ts);
-        g.add(blob);
+        m4.compose(
+          pos.set(tx + (r() - 0.5) * 52 * ts, -300 + (74 + r() * 30) * ts, tz + (r() - 0.5) * 18),
+          q, scl.set((34 + r() * 16) * ts, (28 + r() * 12) * ts, 26 * ts));
+        treeBlobs.setMatrixAt(blobIdx++, m4);
       }
     }
-    // Nubes volumétricas que derivan despacio.
+    g.add(treeTrunks); g.add(treeBlobs);
+    // Nubes volumétricas instanciadas (1 draw call) que derivan en grupo.
     var clouds = new THREE.Group();
+    var puffXf = [];
     for (var c = 0; c < 7; c++) {
-      var cloud = new THREE.Group();
+      var cx2 = -620 + r() * 1240, cy2 = 215 + r() * 150, cz2 = -330 - r() * 90;
       var n = 4 + Math.floor(r() * 3);
       for (var k = 0; k < n; k++) {
-        var puff = mesh(GEO.sphereLow, MAT.cloud,
-          (k - n / 2) * 34 + r() * 14, (r() - 0.5) * 16, (r() - 0.5) * 22,
-          36 + r() * 26, 22 + r() * 13, 26 + r() * 12);
-        cloud.add(puff);
+        puffXf.push([cx2 + (k - n / 2) * 34 + r() * 14, cy2 + (r() - 0.5) * 16,
+          cz2 + (r() - 0.5) * 22, 36 + r() * 26, 22 + r() * 13, 26 + r() * 12]);
       }
-      cloud.position.set(-620 + r() * 1240, 215 + r() * 150, -330 - r() * 90);
-      cloud.userData.speed = 2.2 + r() * 2.6;
-      clouds.add(cloud);
     }
+    var puffs = new THREE.InstancedMesh(GEO.sphereLow, MAT.cloud, puffXf.length);
+    puffXf.forEach(function (pf, idx) {
+      m4.compose(pos.set(pf[0], pf[1], pf[2]), q, scl.set(pf[3], pf[4], pf[5]));
+      puffs.setMatrixAt(idx, m4);
+    });
+    clouds.add(puffs);
     g.add(clouds);
     g.userData.clouds = clouds;
     // Polen dorado flotando (puntos, sin asignaciones por frame).
@@ -804,10 +817,7 @@
       scene.add(platformMesh(p, woodSet.indexOf(p) !== -1));
     });
     (world.ceilings || []).forEach(function (c) {
-      var m = texturedBox(c[2], c[3], 52, [
-        repeatMat(MAT.stone, 1, c[3] / 90), repeatMat(MAT.stone, 1, c[3] / 90),
-        MAT.stone, MAT.stone, repeatMat(MAT.stone, c[2] / 90, c[3] / 90), MAT.stone,
-      ]);
+      var m = texturedBox(c[2], c[3], 52, repeatMat(MAT.stone, c[2] / 90, c[3] / 90));
       m.position.set(X(c[0] + c[2] / 2), Y(c[1] + c[3] / 2), -26);
       scene.add(m);
     });
@@ -830,22 +840,31 @@
       wall.position.set(X(wx), 0, -44);
       scene.add(wall);
     });
-    // Pinchos metálicos cónicos sobre su base.
+    // Pinchos metálicos cónicos instanciados (1 draw call por nivel).
+    var spikeXf = [];
     (world.spikes || []).forEach(function (s) {
       var base = texturedBox(s.w, 8, 34, MAT.wood);
       base.position.set(X(s.x + s.w / 2), Y(s.y + s.h) + 3, -12);
+      base.castShadow = false;
       scene.add(base);
       var n = Math.max(2, Math.round(s.w / 17));
       for (var i = 0; i < n; i++) {
         for (var row = 0; row < 2; row++) {
-          var spike = mesh(GEO.cone, MAT.metal,
-            X(s.x + (i + 0.5) * (s.w / n)), Y(s.y + s.h) + s.h * 0.62, -20 + row * 17,
-            7.5, s.h + 7, 7.5);
-          spike.castShadow = true;
-          scene.add(spike);
+          spikeXf.push([X(s.x + (i + 0.5) * (s.w / n)), Y(s.y + s.h) + s.h * 0.62,
+            -20 + row * 17, s.h + 7]);
         }
       }
     });
+    if (spikeXf.length) {
+      var spikes = new THREE.InstancedMesh(GEO.cone, MAT.metal, spikeXf.length);
+      var sm4 = new THREE.Matrix4(), sq = new THREE.Quaternion();
+      spikeXf.forEach(function (sf, idx) {
+        sm4.compose(new THREE.Vector3(sf[0], sf[1], sf[2]), sq,
+          new THREE.Vector3(7.5, sf[3], 7.5));
+        spikes.setMatrixAt(idx, sm4);
+      });
+      scene.add(spikes);
+    }
     (world.planks || []).forEach(function (p) {
       var m = texturedBox(p.w, p.h, 30, repeatMat(MAT.wood, 1, p.h / 80));
       m.position.set(X(p.x + p.w / 2), Y(p.y + p.h / 2), -15);
@@ -872,8 +891,11 @@
       var colors = { yellow: 0xffb400, blue: 0x2aa9f2, orange: 0xff7f2a };
       var mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(colors[mv.color] || 0xffb400).convertSRGBToLinear(), roughness: 0.5 });
       var g = new THREE.Group();
-      var deck = texturedBox(mv.w, mv.h, 48, [mat, mat, MAT.grass, mat, mat, mat]);
+      var deck = texturedBox(mv.w, mv.h, 48, mat);
       g.add(deck);
+      var deckTop = mesh(GEO.box, MAT.grass, 0, mv.h / 2 + 2, 0, mv.w, 5, 50);
+      deckTop.receiveShadow = true;
+      g.add(deckTop);
       [-mv.w / 2 + 12, mv.w / 2 - 12].forEach(function (dx) {
         var wheel = mesh(GEO.cylinder, MAT.metalDark, dx, -mv.h / 2 - 5, 16, 8, 6, 8);
         wheel.rotation.x = Math.PI / 2;
@@ -1044,7 +1066,7 @@
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     wrap.appendChild(renderer.domElement);
     camera = new THREE.PerspectiveCamera(38, 16 / 9, 10, 2400);
     return true;
@@ -1151,12 +1173,9 @@
     // Fondo vivo: nubes, polen y mariposas.
     var bg = dyn.bg;
     if (bg) {
-      bg.userData.clouds.children.forEach(function (cloud) {
-        if (!reduced) {
-          cloud.position.x += cloud.userData.speed * 0.016;
-          if (cloud.position.x > 760) cloud.position.x = -760;
-        }
-      });
+      if (!reduced) {
+        bg.userData.clouds.position.x = ((t * 3.2) % 240) - 120;
+      }
       bg.userData.pollen.position.y = reduced ? 0 : Math.sin(t * 0.5) * 9;
       bg.userData.pollen.position.x = reduced ? 0 : Math.sin(t * 0.23) * 14;
       bg.userData.butterflies.children.forEach(function (bf) {
@@ -1254,6 +1273,10 @@
       resize();
       if (builtFor !== snap.world || builtKey !== snap.level + ':' + snap.mode) {
         buildScene(snap);
+        // Precompila shaders/materiales al entrar al nivel (r128:
+        // renderer.compile; compileAsync llegó en r158) para que el
+        // primer frame jugable no dé un tirón.
+        if (renderer.compile) { renderer.compile(scene, camera); compiledScenes++; }
       }
       sync(snap);
       renderer.render(scene, camera);
@@ -1266,12 +1289,26 @@
     }
   }
 
+  function diagnostics() {
+    if (!renderer || !renderer.info) return null;
+    var info = renderer.info;
+    return {
+      calls: info.render.calls, triangles: info.render.triangles,
+      points: info.render.points, lines: info.render.lines,
+      geometries: info.memory.geometries, textures: info.memory.textures,
+      programs: info.programs ? info.programs.length : 0,
+      pixelRatio: renderer.getPixelRatio ? renderer.getPixelRatio() : null,
+      compiled: compiledScenes,
+    };
+  }
+
   window.Regreso3D = {
     render: render,
     dispose: dispose,
     setEnabled: setEnabled,
     isEnabled: isEnabled,
     describeLevel: describeLevel,
+    diagnostics: diagnostics,
     get active() { return !!renderer && !failed; },
     get builtLevel() { return builtKey; },
   };
@@ -1282,6 +1319,7 @@
     isEnabled: isEnabled,
     render: render,
     dispose: dispose,
+    diagnostics: diagnostics,
     get failed() { return failed; },
     get active() { return !!renderer && !failed; },
   };
