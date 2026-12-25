@@ -1,4 +1,4 @@
-/* La venganza de Pou — PRIMERA PERSONA 3D REAL (v1.5.0).
+/* La venganza de Pou — PRIMERA PERSONA 3D REAL (v1.8.0, arquitectura unificada y rendimiento).
    Inspirado en el original «BOU: Trapped Within»: cuidar a Bou en
    una casa cerrada que se corrompe por días y escapar de noche.
    Three.js empaquetado local (www/vendor/three.min.js, MIT, sin CDN:
@@ -147,11 +147,20 @@ function newState() {
     player: { x: 4.2, z: 2.2, yaw: Math.PI, pitch: 0 },
     bou: { x: 5.8, z: 0.4 }, poulina: { x: 6.8, z: 0.2 },
     giant: { x: 6.6, z: -5.2 }, jealous: 0,
+    unlockedDay: 0, bestEscapeTime: null,
   };
 }
 let S = newState();
 let active = false, screen = 'menu', onExit = null, soundOn = true;
 let dialogue = [], dialogueT = 0, elapsed = 0;
+let runHeld = false, crouching = false, stamina = 100, exhausted = false;
+let timeTrial = false, escapeTime = 0, lastEscapeTime = null;
+let foodThrow = null, chew = { pet: null, t: 0 }, scrub = null, bubbleT = 0;
+function fmtTime(sec) {
+  if (!Number.isFinite(sec) || sec === null) return '—';
+  const m = Math.floor(sec / 60), ss = sec - m * 60;
+  return m + ':' + (ss < 10 ? '0' : '') + ss.toFixed(1);
+}
 function say(who, text) { dialogue.push({ who, text }); if (dialogue.length > 3) dialogue.shift(); }
 function currentStep() { const d = DAYS[S.day]; return d ? d.steps[S.step] || null : null; }
 function targetPos() {
@@ -236,10 +245,14 @@ function migrateSave(p) {
     }
     st.ending = typeof p.ending === 'string' ? p.ending : null;
     st.jealous = clamp(Number(p.jealous) || 0, 0, 100);
+    st.unlockedDay = clamp(Number.isInteger(p.unlockedDay) ? p.unlockedDay : st.day, st.day, 2);
+    const bt = Number(p.bestEscapeTime);
+    st.bestEscapeTime = Number.isFinite(bt) && bt > 0 ? bt : null;
   }
   st.collected = Array.isArray(p.collected)
     ? p.collected.filter(id => Number.isInteger(id) && id >= 0 && id < COLLECTIBLES.length) : [];
   st.completed = !!p.completed;
+  if (st.completed) st.unlockedDay = 2;
   placeActors(st);
   return st;
 }
@@ -270,6 +283,7 @@ function save() {
       version: SAVE_VERSION, day: S.day, step: S.step, carry: S.carry,
       collected: S.collected, completed: S.completed, ending: S.ending,
       needs: S.needs, flags: S.flags, jealous: S.jealous, started: true,
+      unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime,
     }));
   } catch (e) {}
 }
@@ -282,6 +296,11 @@ function restoreNeed(pet, key, amt) {
 }
 function finishEnding(kind) {
   S.ending = kind; S.completed = kind !== 'malo';
+  if (S.completed) S.unlockedDay = 2;
+  if (timeTrial && S.day === 2 && kind !== 'malo' && escapeTime > 0) {
+    lastEscapeTime = escapeTime;
+    if (!S.bestEscapeTime || escapeTime < S.bestEscapeTime) S.bestEscapeTime = escapeTime;
+  }
   screen = kind === 'malo' ? 'caught' : 'win';
   save(); showPanels(); sfx(kind === 'malo' ? 'caught' : 'win');
 }
@@ -293,7 +312,7 @@ function completeStep() {
   S.step++;
   if (S.step >= DAYS[S.day].steps.length) {
     if (S.day === 0) {
-      S.day = 1; S.step = 0; S.carry = null;
+      S.day = 1; S.step = 0; S.carry = null; S.unlockedDay = Math.max(S.unlockedDay, 1);
       say('Bou', '¿Escuchaste eso? Algo llegó a la casa…');
       toast('Día 2 · La llegada y los celos', 1); sfx('phase');
     } else if (S.day === 1) {
@@ -308,6 +327,7 @@ function completeStep() {
 function closeNote() {
   if (screen !== 'note') return;
   S.day = 2; S.step = 0; S.carry = null; S.flags.phoneBroken = true;
+  S.unlockedDay = 2; escapeTime = 0;
   placeActors(S);
   screen = 'playing';
   say('Bou', 'Ahora tú eres MI mascota… ¡encuéntrame si puedes!');
@@ -315,6 +335,25 @@ function closeNote() {
   sfx('phase'); save(); showPanels(); refreshHud(true);
 }
 function secretReady() { return S.flags.paleta && S.flags.pizza && S.flags.cana; }
+/* Alimentar lanzando la comida a la boca: proyectil en arco + masticar. */
+function throwFood(pet) {
+  const target = pet === 'poulina' ? S.poulina : S.bou;
+  foodThrow = { t: 0, dur: 0.55, pet,
+    from: { x: S.player.x, y: 1.35, z: S.player.z },
+    to: { x: target.x, y: 0.72, z: target.z } };
+  chew = { pet, t: 1.5 };
+  say(pet === 'poulina' ? 'Poulina' : 'Bou', '¡Ñam, ñam! ¡Qué rico!');
+  sfx('chew');
+}
+/* Bañar frotando con la esponja: burbujas unos segundos y luego enjuagar. */
+function startScrub() {
+  if (scrub) return;
+  scrub = { t: 0, dur: 2.4 };
+  bubbleT = 0;
+  say('Bou', '¡Burbujas! Frota, frota…');
+  toast('🧽 Frotando con la esponja…');
+  sfx('bubbles');
+}
 function interactStation(id) {
   const st = currentStep();
   // Secretos y easter eggs (no bloquean la tarea principal)
@@ -370,6 +409,10 @@ function interactStation(id) {
     say('Carrito', '¡El carrito funciona! Ahora sí, ¡a escapar!');
     toast('🚗 ¡Ya tienes el carrito! Corre a la salida');
   }
+  if ((id === 'bou' || id === 'poulina') && st.need === 'hambre') throwFood(id);
+  if (id === 'tub') { startScrub(); return true; } // completa al terminar de frotar
+  if (id === 'ball') sfx('ball');
+  if (id === 'shower') sfx('bubbles');
   completeStep();
   return true;
 }
@@ -429,10 +472,20 @@ function interact() {
 
 /* ---------- Simulación (paso fijo) ---------- */
 let keys = {}, joy = { x: 0, y: 0, id: null };
-let bobT = 0, heartT = 0, flicker = 0;
+let bobT = 0, heartT = 0, flicker = 1, stepSndT = 0;
+function isRunning(mag) {
+  return (runHeld || keys.run) && !crouching && !exhausted && stamina > 0 && mag > 0.05 && !S.flags.hasCar;
+}
 function playerSpeed(inputMag) {
-  if (S.day < 2) return 2.6;
-  return S.flags.hasCar ? 4.4 : 1.65; // arrastrándose hasta reparar el carrito
+  let base = S.day < 2 ? 2.6 : (S.flags.hasCar ? 4.4 : 1.65); // arrastrándose hasta el carrito
+  if (crouching && !S.flags.hasCar) base *= 0.55; // agachado: lento pero sigiloso
+  else if (isRunning(inputMag)) base *= 1.55; // correr: rápido, gasta energía y hace ruido
+  return base;
+}
+function noiseRadius(mag) {
+  if (crouching) return 4; // agachado casi no se escucha
+  if (isRunning(mag)) return 18; // corriendo, Bou te oye desde lejos
+  return (mag > 0.05 && mag < 0.45) ? 6.5 : 13;
 }
 function followPet(pet, tx, tz, speed, dt, stopDist) {
   const dx = tx - pet.x, dz = tz - pet.z;
@@ -459,7 +512,16 @@ function update(dt) {
   if (keys.left) ix -= 1; if (keys.right) ix += 1;
   if (keys.up) iz -= 1; if (keys.down) iz += 1;
   const mag = Math.min(1, Math.hypot(ix, iz));
-  const stealth = mag > 0.05 && mag < 0.45;
+  const running = isRunning(mag);
+  if (running) {
+    stamina = clamp(stamina - dt * 24, 0, 100);
+    if (stamina <= 0) { exhausted = true; toast('😮‍💨 Sin energía: camina o agáchate para recuperarte'); }
+  } else {
+    stamina = clamp(stamina + dt * (crouching ? 19 : 13), 0, 100);
+    if (exhausted && stamina > 28) exhausted = false;
+  }
+  const stealth = crouching || (mag > 0.05 && mag < 0.45);
+  if (S.day === 2) escapeTime += dt; // cronómetro del escape (contrarreloj y normal)
   if (mag > 0.05) {
     const n = Math.hypot(ix, iz);
     ix /= n; iz /= n;
@@ -468,9 +530,11 @@ function update(dt) {
     const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
     const sp = playerSpeed(mag) * mag;
     moveActor(S.player, (rightX * ix - fwdX * iz) * sp * dt, (rightZ * ix - fwdZ * iz) * sp * dt, 0.34);
-    bobT += dt * (S.flags.hasCar ? 13 : 8);
+    bobT += dt * (S.flags.hasCar ? 13 : running ? 12 : crouching ? 5 : 8);
+    stepSndT -= dt;
+    if (S.day === 2 && stepSndT <= 0) { stepSndT = running ? 0.26 : crouching ? 0.85 : 0.5; if (!crouching) sfx('steps'); }
   }
-  S.player.stealth = stealth;
+  S.player.stealth = stealth; S.player.running = running; S.player.crouching = crouching;
   // Mascotas que siguen y reaccionan.
   if (S.day < 2) {
     followPet(S.bou, S.player.x, S.player.z, S.day === 1 ? 1.9 : 1.6, dt, 1.7);
@@ -484,7 +548,7 @@ function update(dt) {
       followPet(S.giant, giantDistract.x, giantDistract.z, 2.0, dt, 0.7);
     } else {
       const d = Math.hypot(S.player.x - S.giant.x, S.player.z - S.giant.z);
-      const detect = stealth ? 6.5 : 13;
+      const detect = noiseRadius(mag);
       if (d < detect || S.flags.hasCar) {
         followPet(S.giant, S.player.x, S.player.z, S.flags.hasCar ? 2.55 : 1.5, dt, 0);
       } else {
@@ -497,6 +561,17 @@ function update(dt) {
       if (d < 5 && heartT <= 0) { heartT = clamp(d / 5, 0.45, 1); sfx('heart'); }
     }
     S.bou.x = S.giant.x; S.bou.z = S.giant.z;
+  }
+  if (foodThrow) { foodThrow.t += dt; if (foodThrow.t >= foodThrow.dur) foodThrow = null; }
+  if (chew.t > 0) chew.t -= dt;
+  if (scrub) {
+    scrub.t += dt; bubbleT -= dt;
+    if (bubbleT <= 0) { bubbleT = 0.45; sfx('bubbles'); }
+    if (scrub.t >= scrub.dur) {
+      scrub = null;
+      say('Bou', '¡Ya estoy limpio y huelo rico!');
+      completeStep();
+    }
   }
   // Coleccionables popó por proximidad.
   for (const c of COLLECTIBLES) {
@@ -517,7 +592,10 @@ function update(dt) {
     const tp = targetPos();
     if (tp && Math.hypot(S.player.x - tp.x, S.player.z - tp.z) < 1.5) completeStep();
   }
-  flicker = S.day === 1 ? (Math.random() < 0.06 ? 0.35 : 1) : 1;
+  // Luces parpadeantes progresivas: día 2 fallos suaves, noche linterna inestable.
+  if (S.day === 1) flicker = Math.random() < 0.09 ? 0.3 : (Math.random() < 0.05 ? 0.65 : 1);
+  else if (S.day === 2) flicker = Math.random() < 0.045 ? 0.25 : (Math.random() < 0.04 ? 0.6 : 1);
+  else flicker = 1;
 }
 /* ---------- Audio WebAudio propio ---------- */
 let ac = null, master = null, ambientTimer = null;
@@ -554,15 +632,21 @@ function sfx(name) {
   else if (name === 'win') [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.3, 'triangle', 0.08, null, i * 0.13));
   else if (name === 'heart') { tone(58, 0.14, 'sine', 0.16); tone(52, 0.12, 'sine', 0.12, null, 0.16); }
   else if (name === 'start') tone(523, 0.18, 'triangle', 0.07, 784);
+  else if (name === 'chew') [0, 0.16, 0.32].forEach(d => tone(180, 0.09, 'square', 0.035, 90, d));
+  else if (name === 'bubbles') [0, 0.09, 0.18, 0.3].forEach((d, i) => tone(700 + i * 160, 0.08, 'sine', 0.03, 1200, d));
+  else if (name === 'ball') tone(240, 0.16, 'sine', 0.09, 90);
+  else if (name === 'steps') tone(95, 0.07, 'triangle', 0.045, 60);
+  else if (name === 'knock') [0, 0.22].forEach(d => tone(72, 0.13, 'sine', 0.14, 48, d));
+  else if (name === 'breath') tone(320, 0.5, 'sine', 0.02, 210);
 }
 function ambient() {
   if (ambientTimer) { clearInterval(ambientTimer); ambientTimer = null; }
   if (!soundOn) return;
   ambientTimer = setInterval(() => {
     if (!active || screen !== 'playing') return;
-    if (S.day === 2) { tone(98, 1.1, 'sine', 0.035); tone(104, 1.1, 'sine', 0.025, null, 0.5); }
-    else if (S.day === 1) tone(440, 0.7, 'sine', 0.018, 415);
-    else tone(523, 0.45, 'sine', 0.016);
+    if (S.day === 2) { tone(98, 1.1, 'sine', 0.035); tone(104, 1.1, 'sine', 0.025, null, 0.5); sfx('breath'); if (Math.random() < 0.3) sfx('knock'); }
+    else if (S.day === 1) { tone(440, 0.7, 'sine', 0.018, 415); if (Math.random() < 0.25) sfx('knock'); }
+    else { tone(523, 0.45, 'sine', 0.016); tone(659, 0.4, 'sine', 0.012, null, 0.35); }
   }, 2600);
 }
 /* ---------- HUD tablet + diálogo corto ---------- */
@@ -604,6 +688,21 @@ function refreshHud(force) {
       dlg.classList.remove('hidden');
     } else dlg.classList.add('hidden');
   }
+  const fill = $('veng3d-stamina-fill');
+  if (fill && fill.style) fill.style.width = Math.round(stamina) + '%';
+  const timer = $('veng3d-timer');
+  if (timer) {
+    timer.classList.toggle('hidden', !(S.day === 2 && screen === 'playing'));
+    timer.textContent = (timeTrial ? '⏱ CONTRARRELOJ ' : '⏱ ') + fmtTime(escapeTime) +
+      (S.bestEscapeTime ? ' · Récord ' + fmtTime(S.bestEscapeTime) : '');
+  }
+  const runBtn = $('veng-run-btn');
+  if (runBtn && runBtn.classList) runBtn.classList.toggle('on', !!(runHeld || keys.run));
+  const crouchBtn = $('veng-crouch-btn');
+  if (crouchBtn && crouchBtn.classList) {
+    crouchBtn.classList.toggle('on', crouching);
+    if (crouchBtn.setAttribute) crouchBtn.setAttribute('aria-pressed', crouching ? 'true' : 'false');
+  }
   const btn = $('veng-interact');
   if (btn && btn.classList) btn.classList.toggle('ready', !!nearestInteract());
   const toastEl = $('veng-toast');
@@ -632,10 +731,22 @@ function showPanels() {
   if (hud) hud.classList.toggle('hidden', screen !== 'playing');
   const cont = $('veng-continue-btn');
   if (cont) cont.disabled = !loadSave();
+  [1, 2, 3].forEach(n => {
+    const b = $('veng-day' + n + '-btn');
+    if (b) { b.disabled = (n - 1) > S.unlockedDay; b.textContent = ((n - 1) > S.unlockedDay ? '🔒 ' : '') + 'DÍA ' + n; }
+  });
+  const tt = $('veng-timetrial-btn');
+  if (tt) tt.disabled = S.unlockedDay < 2;
+  const best = $('veng-best-time');
+  if (best) best.textContent = S.bestEscapeTime
+    ? 'Récord de escape: ' + fmtTime(S.bestEscapeTime)
+    : (S.unlockedDay < 2 ? 'Completa hasta el Día 3 para desbloquear el contrarreloj' : 'Sin récord de escape todavía');
   const end = ENDINGS[S.ending] || ENDINGS.bueno;
   const wt = $('veng-win-title'); if (wt) wt.textContent = end[0];
   const wx = $('veng-win-text');
-  if (wx) wx.textContent = end[1] + ' Coleccionables: ' + S.collected.length + ' de 9.';
+  if (wx) wx.textContent = end[1] + ' Coleccionables: ' + S.collected.length + ' de 9.' +
+    (lastEscapeTime ? ' Tiempo de escape: ' + fmtTime(lastEscapeTime) + '.' : '') +
+    (S.bestEscapeTime ? ' Récord: ' + fmtTime(S.bestEscapeTime) + '.' : '');
   const ct = $('veng-caught-title'); if (ct) ct.textContent = ENDINGS.malo[0];
   const cx = $('veng-caught-text'); if (cx) cx.textContent = ENDINGS.malo[1];
   const snd = $('veng-sound-btn');
@@ -645,28 +756,40 @@ function showPanels() {
 
 /* ---------- Escena Three.js procedural ---------- */
 let renderer = null, scene = null, camera = null, threeOK = false;
+let compiledScenes = 0;
+const tmpFwd = typeof THREE !== 'undefined' ? new THREE.Vector3() : null;
 let bouMesh = null, poulinaMesh = null, poopMesh = null, carMesh = null;
 let marker = null, flashlight = null, hemi = null, sun = null, roomLights = [];
 let collectMeshes = [], webGroup = null, stainGroup = null, boxMesh = null;
 let batteryMesh = null, wheelsMesh = null, noteMesh = null, ballMesh = null;
+let foodMesh = null, bubbleMeshes = [];
 const matCache = {};
+const geoCache = {};
+function geo(key, make) {
+  if (!geoCache[key]) geoCache[key] = make();
+  return geoCache[key];
+}
 function mat(color, rough) {
   const key = color + ':' + (rough || 0.85);
   if (!matCache[key]) matCache[key] = new THREE.MeshStandardMaterial({ color, roughness: rough || 0.85, metalness: 0.02 });
   return matCache[key];
 }
 function box(w, h, d, color, x, y, z, parent) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color));
+  const g = geo('b' + w + 'x' + h + 'x' + d, () => new THREE.BoxGeometry(w, h, d));
+  const m = new THREE.Mesh(g, mat(color));
   m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
   (parent || scene).add(m); return m;
 }
 function cyl(rt, rb, h, color, x, y, z, parent, seg) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg || 14), mat(color));
+  const g = geo('c' + rt + 'x' + rb + 'x' + h + 'x' + (seg || 14),
+    () => new THREE.CylinderGeometry(rt, rb, h, seg || 14));
+  const m = new THREE.Mesh(g, mat(color));
   m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true;
   (parent || scene).add(m); return m;
 }
 function sph(r, color, x, y, z, parent) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), mat(color, 0.65));
+  const g = geo('s' + r, () => new THREE.SphereGeometry(r, 20, 16));
+  const m = new THREE.Mesh(g, mat(color, 0.65));
   m.position.set(x, y, z); m.castShadow = true;
   (parent || scene).add(m); return m;
 }
@@ -699,7 +822,7 @@ function makePou(color, scale, opts) {
   mouth.scale.set(1.25, 0.75, 0.45);
   const teeth = new THREE.Group();
   for (let i = 0; i < 6; i++) {
-    const t = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.11, 6), mat(0xfff6dd, 0.4));
+    const t = new THREE.Mesh(geo('tooth', () => new THREE.ConeGeometry(0.028, 0.11, 6)), mat(0xfff6dd, 0.4));
     t.position.set(-0.11 + i * 0.044, 0.47, 0.43);
     t.rotation.x = Math.PI;
     teeth.add(t);
@@ -760,14 +883,17 @@ function buildHouse() {
     const floor = box(w, 0.08, d, r.floor, (r.x0 + r.x1) / 2, -0.04, (r.z0 + r.z1) / 2);
     floor.castShadow = false;
     const tileMat = mat(new THREE.Color(r.floor).multiplyScalar(0.82).getHex());
-    for (let x = r.x0 + 1; x < r.x1; x += 1) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, d), tileMat);
-      line.position.set(x, 0.006, (r.z0 + r.z1) / 2); scene.add(line);
-    }
-    for (let z = r.z0 + 1; z < r.z1; z += 1) {
-      const line = new THREE.Mesh(new THREE.BoxGeometry(w, 0.012, 0.03), tileMat);
-      line.position.set((r.x0 + r.x1) / 2, 0.006, z); scene.add(line);
-    }
+    const tileXf = [];
+    for (let x = r.x0 + 1; x < r.x1; x += 1) tileXf.push([x, (r.z0 + r.z1) / 2, 0.03, d]);
+    for (let z = r.z0 + 1; z < r.z1; z += 1) tileXf.push([(r.x0 + r.x1) / 2, z, w, 0.03]);
+    const tiles = new THREE.InstancedMesh(geo('unitBox', () => new THREE.BoxGeometry(1, 1, 1)), tileMat, tileXf.length);
+    const tm4 = new THREE.Matrix4(), tq = new THREE.Quaternion();
+    tileXf.forEach((tf, idx) => {
+      tm4.compose(new THREE.Vector3(tf[0], 0.006, tf[1]), tq, new THREE.Vector3(tf[2], 0.012, tf[3]));
+      tiles.setMatrixAt(idx, tm4);
+    });
+    tiles.receiveShadow = true;
+    scene.add(tiles);
   }
   box(18.6, 0.1, 14.6, 0xf7ead2, 0, HOUSE.wallH + 0.05, 0).castShadow = false; // techo
   /* Paredes exteriores e interiores con zócalo. */
@@ -792,6 +918,7 @@ function buildHouse() {
   buildFurniture();
   /* Telarañas y manchas de corrupción (día 3 / día 2). */
   webGroup = new THREE.Group(); stainGroup = new THREE.Group();
+  const stainMat = new THREE.MeshBasicMaterial({ color: 0x2e2118, transparent: true, opacity: 0.4 });
   const webMat = new THREE.LineBasicMaterial({ color: 0xe8e8f2, transparent: true, opacity: 0.55 });
   for (const [cx, cz] of [[-8.8, -6.8], [8.8, -6.8], [-8.8, 6.8], [8.8, 6.8], [0.2, -0.8], [-3.2, 6.8]]) {
     const pts = [];
@@ -810,8 +937,9 @@ function buildHouse() {
     webGroup.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts), webMat));
   }
   for (let i = 0; i < 14; i++) {
-    const stain = new THREE.Mesh(new THREE.CircleGeometry(0.35 + (i % 4) * 0.16, 12),
-      new THREE.MeshBasicMaterial({ color: 0x2e2118, transparent: true, opacity: 0.4 }));
+    const stain = new THREE.Mesh(
+      geo('stain' + (i % 4), () => new THREE.CircleGeometry(0.35 + (i % 4) * 0.16, 12)),
+      stainMat);
     stain.position.set(-8 + (i * 1.37) % 16, 0.8 + (i % 3) * 0.7, i % 2 ? -6.97 : 6.97);
     if (i % 2 === 0) stain.rotation.y = Math.PI;
     stainGroup.add(stain);
@@ -862,6 +990,16 @@ function buildHouse() {
   beam.position.y = 1.2;
   marker.add(ring); marker.add(beam);
   scene.add(marker);
+  /* Comida lanzada a la boca y burbujas de la esponja. */
+  foodMesh = sph(0.16, 0xf2a541, 0, -5, 0);
+  foodMesh.visible = false;
+  bubbleMeshes = [];
+  for (let i = 0; i < 14; i++) {
+    const b = sph(0.05 + (i % 4) * 0.02, 0xdff4ff, STATIONS.tub.x, -5, STATIONS.tub.z);
+    b.material = new THREE.MeshStandardMaterial({ color: 0xdff4ff, transparent: true, opacity: 0.65, roughness: 0.15 });
+    b.visible = false;
+    bubbleMeshes.push(b);
+  }
 }
 function makePoop(scale) {
   const g = new THREE.Group();
@@ -1043,7 +1181,7 @@ function syncScene() {
     l.intensity = day === 2 ? 0.06 : (tense ? 0.32 * (i % 2 ? flicker : 1) : 0.42);
     l.color.setHex(day === 2 ? 0x7a8fd0 : 0xffd9a0);
   });
-  flashlight.intensity = day === 2 ? 2.4 : 0;
+  flashlight.intensity = day === 2 ? 2.4 * flicker : 0;
   webGroup.visible = day === 2 || S.flags.poulinaSpider;
   stainGroup.visible = day >= 1;
   boxMesh.visible = day === 1 && S.step === 0;
@@ -1074,6 +1212,24 @@ function syncScene() {
     hop: day < 2, phase: 1.7, scary: S.flags.poulinaSpider,
     spider: S.flags.poulinaSpider, scale: S.flags.poulinaSpider ? 2.1 : 0.82,
   });
+  if (foodMesh) {
+    foodMesh.visible = !!foodThrow;
+    if (foodThrow) {
+      const k = clamp(foodThrow.t / foodThrow.dur, 0, 1);
+      foodMesh.position.set(
+        foodThrow.from.x + (foodThrow.to.x - foodThrow.from.x) * k,
+        foodThrow.from.y + (foodThrow.to.y - foodThrow.from.y) * k + Math.sin(k * Math.PI) * 0.55,
+        foodThrow.from.z + (foodThrow.to.z - foodThrow.from.z) * k);
+      foodMesh.rotation.y = elapsed * 9;
+    }
+  }
+  bubbleMeshes.forEach((b, i) => {
+    b.visible = !!scrub;
+    if (scrub) {
+      const a = elapsed * 2.2 + i * 1.7;
+      b.position.set(STATIONS.tub.x + Math.cos(a) * 0.55, 0.75 + ((elapsed * 0.5 + i * 0.13) % 0.8), STATIONS.tub.z + Math.sin(a) * 0.3);
+    }
+  });
   poopMesh.visible = S.ending === 'popos';
   if (poopMesh.visible) poopMesh.position.set(S.giant.x + 1.6, 0, S.giant.z);
   carMesh.visible = day === 2;
@@ -1085,16 +1241,16 @@ function syncScene() {
     carMesh.rotation.y = 0.6;
   }
   /* Cámara primera persona con balanceo y altura según estado. */
-  const eye = day === 2 ? (S.flags.hasCar ? 1.28 : 0.72) : 1.55;
+  const eye = crouching ? 0.95 : (day === 2 ? (S.flags.hasCar ? 1.28 : 0.72) : 1.55);
   const bob = REDUCED_MOTION ? 0 : Math.sin(bobT * 2) * 0.035;
   camera.position.set(S.player.x, eye + bob, S.player.z);
   camera.rotation.order = 'YXZ';
   camera.rotation.y = S.player.yaw;
   camera.rotation.x = S.player.pitch;
   camera.rotation.z = REDUCED_MOTION ? 0 : Math.sin(bobT) * 0.008;
-  const fwd = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
+  tmpFwd.set(0, 0, -1).applyEuler(camera.rotation);
   flashlight.position.copy(camera.position);
-  flashlight.target.position.copy(camera.position).add(fwd.multiplyScalar(8));
+  flashlight.target.position.copy(camera.position).add(tmpFwd.multiplyScalar(8));
 }
 
 /* ---------- Arranque, entrada y bucle ---------- */
@@ -1107,7 +1263,7 @@ function initThree() {
     if (!wrap) return false;
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     if (!renderer || !renderer.getContext()) return false;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.outputEncoding = THREE.sRGBEncoding;
@@ -1119,6 +1275,9 @@ function initThree() {
     buildHouse();
     threeOK = true;
     resize();
+    // Precompila shaders al entrar (r128: renderer.compile) para
+    // evitar el tirón del primer frame con cada material nuevo.
+    if (renderer.compile && scene && camera) { renderer.compile(scene, camera); compiledScenes++; }
     return true;
   } catch (e) {
     threeOK = false;
@@ -1155,8 +1314,39 @@ function runLoop() {
   };
   raf = requestAnimationFrame(tick);
 }
-function newGame() {
+function resetRuntime() {
+  runHeld = false; crouching = false; stamina = 100; exhausted = false;
+  timeTrial = false; escapeTime = 0; lastEscapeTime = null;
+  foodThrow = null; scrub = null; chew = { pet: null, t: 0 };
+}
+function startDay(day, trial) {
+  day = clamp(day, 0, 2);
+  if (day > S.unlockedDay) { toast('🔒 Ese día aún está bloqueado'); return false; }
+  const keep = { collected: S.collected, unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime };
   S = newState();
+  S.collected = keep.collected; S.unlockedDay = keep.unlockedDay; S.bestEscapeTime = keep.bestEscapeTime;
+  S.day = day; S.step = 0;
+  S.flags.poulinaHere = day >= 2;
+  S.flags.phoneBroken = day >= 2;
+  if (day === 1) S.jealous = 25;
+  placeActors(S);
+  giantDistract = { t: 0, x: 0, z: 0, sleep: false };
+  dialogue = []; dialogueT = 0;
+  resetRuntime();
+  timeTrial = !!trial && day === 2;
+  screen = 'playing';
+  say('Bou', day === 0 ? '¡Hola! Soy Bou. ¿Me cuidas? Tengo hambre…'
+    : day === 1 ? '¿Escuchaste eso? Algo llegó a la casa…' : 'Ahora tú eres MI mascota…');
+  save(); showPanels();
+  toast(timeTrial ? '⏱ Contrarreloj: escapa lo más rápido que puedas' : DAYS[day].title, day);
+  sfx('start');
+  return true;
+}
+function newGame() {
+  const keep = { unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime };
+  S = newState();
+  S.unlockedDay = keep.unlockedDay; S.bestEscapeTime = keep.bestEscapeTime;
+  resetRuntime();
   giantDistract = { t: 0, x: 0, z: 0, sleep: false };
   dialogue = []; dialogueT = 0;
   say('Bou', '¡Hola! Soy Bou. ¿Me cuidas? Tengo hambre…');
@@ -1167,6 +1357,7 @@ function continueGame() {
   const p = loadSave();
   if (!p) { newGame(); return; }
   S = p; dialogue = []; dialogueT = 0;
+  resetRuntime();
   screen = 'playing';
   showPanels(); toast(DAYS[S.day].title, S.day);
 }
@@ -1183,11 +1374,33 @@ function restartDay() {
 }
 function retryEscape() {
   giantDistract = { t: 0, x: 0, z: 0, sleep: false };
+  resetRuntime();
   S.day = 2; S.step = 0; S.carry = null; S.ending = null;
   S.flags.hasCar = false; S.flags.poulinaSpider = false; S.flags.medicina = false;
   placeActors(S);
   screen = 'playing';
   save(); showPanels(); toast('Otra vez: busca la batería y las ruedas');
+}
+function disposeScene() {
+  // Liberación de memoria al volver al menú: geometrías, materiales y renderer.
+  if (scene) {
+    scene.traverse(o => {
+      if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+      const ms = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      ms.forEach(m => { if (m.dispose) m.dispose(); });
+    });
+  }
+  for (const k of Object.keys(matCache)) delete matCache[k];
+  for (const k of Object.keys(geoCache)) delete geoCache[k];
+  if (renderer) {
+    if (renderer.dispose) renderer.dispose();
+    if (renderer.domElement && renderer.domElement.remove) renderer.domElement.remove();
+  }
+  renderer = null; scene = null; camera = null; threeOK = false;
+  bouMesh = poulinaMesh = poopMesh = carMesh = marker = null;
+  flashlight = hemi = sun = null; roomLights = []; collectMeshes = [];
+  webGroup = stainGroup = boxMesh = batteryMesh = wheelsMesh = noteMesh = ballMesh = null;
+  foodMesh = null; bubbleMeshes = [];
 }
 function exitToSelector() {
   active = false;
@@ -1195,6 +1408,8 @@ function exitToSelector() {
   if (raf) cancelAnimationFrame(raf);
   raf = null;
   if (ambientTimer) { clearInterval(ambientTimer); ambientTimer = null; }
+  disposeScene();
+  resetRuntime();
   const scr = $('venganza-screen');
   if (scr) scr.classList.add('hidden');
   if (onExit) onExit();
@@ -1204,6 +1419,8 @@ function play2D() {
   window.__VENG3D_ACTIVE = false;
   if (raf) cancelAnimationFrame(raf);
   raf = null;
+  if (ambientTimer) { clearInterval(ambientTimer); ambientTimer = null; }
+  disposeScene();
   const wrap = $('veng3d-wrap'); if (wrap) wrap.classList.add('hidden');
   const hud = $('veng3d-hud'); if (hud) hud.classList.add('hidden');
   const c2d = $('venganza-canvas'); if (c2d) c2d.classList.remove('hidden');
@@ -1297,6 +1514,20 @@ function setupInput() {
     if (el) el.addEventListener('click', () => { if (window.__VENG3D_ACTIVE) fn(); });
   };
   bind('veng-new-btn', () => { audio(); newGame(); ambient(); });
+  [1, 2, 3].forEach(n => bind('veng-day' + n + '-btn', () => { audio(); startDay(n - 1, false); ambient(); }));
+  bind('veng-timetrial-btn', () => { audio(); startDay(2, true); ambient(); });
+  const runBtn = $('veng-run-btn');
+  if (runBtn) {
+    const on = e => { if (!window.__VENG3D_ACTIVE) return; e.preventDefault(); runHeld = true; refreshHud(true); };
+    const off = () => { runHeld = false; refreshHud(true); };
+    runBtn.addEventListener('pointerdown', on);
+    ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach(ev => runBtn.addEventListener(ev, off));
+  }
+  const crouchBtn = $('veng-crouch-btn');
+  if (crouchBtn) crouchBtn.addEventListener('pointerdown', e => {
+    if (!window.__VENG3D_ACTIVE || screen !== 'playing') return;
+    e.preventDefault(); crouching = !crouching; refreshHud(true);
+  });
   bind('veng-continue-btn', () => { audio(); continueGame(); ambient(); });
   bind('veng-menu-exit-btn', exitToSelector);
   bind('veng-2d-btn', play2D);
@@ -1321,10 +1552,12 @@ function setupInput() {
     if (k === 'arrowright' || k === 'd') keys.right = true;
     if (k === 'arrowup' || k === 'w') keys.up = true;
     if (k === 'arrowdown' || k === 's') keys.down = true;
+    if (k === 'shift') keys.run = true;
     if (k === 'q') S.player.yaw += 0.16;
     if (k === 'e' && e.shiftKey) S.player.yaw -= 0.16;
     if (e.repeat) return;
     if ((k === 'e' && !e.shiftKey) || k === ' ') interact();
+    if (k === 'c') { crouching = !crouching; refreshHud(true); }
     if (k === 'escape' || k === 'p') {
       if (screen === 'playing') { screen = 'paused'; showPanels(); }
       else if (screen === 'paused') { screen = 'playing'; showPanels(); }
@@ -1337,6 +1570,7 @@ function setupInput() {
     if (k === 'arrowright' || k === 'd') keys.right = false;
     if (k === 'arrowup' || k === 'w') keys.up = false;
     if (k === 'arrowdown' || k === 's') keys.down = false;
+    if (k === 'shift') keys.run = false;
   });
   window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', () => {
@@ -1348,8 +1582,21 @@ setupInput();
 if (typeof THREE !== 'undefined') {
   window.Venganza = { start, stop: exitToSelector, get active() { return active; } };
 }
+function diagnostics() {
+  if (!renderer || !renderer.info) return null;
+  const info = renderer.info;
+  return {
+    calls: info.render.calls, triangles: info.render.triangles,
+    points: info.render.points, lines: info.render.lines,
+    geometries: info.memory.geometries, textures: info.memory.textures,
+    programs: info.programs ? info.programs.length : 0,
+    pixelRatio: renderer.getPixelRatio ? renderer.getPixelRatio() : null,
+    compiled: compiledScenes,
+  };
+}
 window.VENGANZA3D_TEST = {
-  start, newGame, continueGame, interact, interactStation, closeNote,
+  diagnostics,
+  start, newGame, continueGame, interact, interactStation, closeNote, startDay, disposeScene, fmtTime,
   retryEscape, restartDay, update, loadSave, migrateSave, hitsWall, moveActor,
   nextWaypoint, nearestInteract, distractGiant, finishEnding, secretReady,
   get state() {
@@ -1358,6 +1605,11 @@ window.VENGANZA3D_TEST = {
       needs: JSON.parse(JSON.stringify(S.needs)), flags: { ...S.flags },
       player: { ...S.player }, bou: { ...S.bou }, poulina: { ...S.poulina },
       giant: { ...S.giant }, jealous: S.jealous,
+      unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime,
+      stamina, exhausted, crouching, running: !!(runHeld || keys.run),
+      timeTrial, escapeTime, lastEscapeTime, flicker,
+      foodThrow: !!foodThrow, scrubbing: !!scrub, chewing: chew.t > 0,
+      threeOK,
       stepLabel: currentStep() ? currentStep().label : null,
       dialogue: dialogue.map(d => ({ ...d })), toast: toastMsg, dayTitle: DAYS[S.day].title };
   },
@@ -1366,6 +1618,10 @@ window.VENGANZA3D_TEST = {
   teleportPet(pet, x, z) { S[pet].x = x; S[pet].z = z; },
   setDayStep(day, step) { S.day = day; S.step = step; placeActors(S); screen = 'playing'; refreshHud(true); },
   setKeys(k) { keys = { ...k }; },
+  setRun(v) { runHeld = !!v; },
+  setCrouch(v) { crouching = !!v; },
+  setStamina(v) { stamina = clamp(v, 0, 100); exhausted = stamina <= 0; },
+  setUnlockedDay(v) { S.unlockedDay = clamp(v, 0, 2); },
   setJoy(x, y) { joy.x = x; joy.y = y; },
   collectAll() { S.collected = COLLECTIBLES.map(c => c.id); },
   say, clearDialogue() { dialogue = []; dialogueT = 0; },
