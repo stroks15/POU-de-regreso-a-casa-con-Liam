@@ -1,4 +1,4 @@
-/* La venganza de Pou — PRIMERA PERSONA 3D REAL (v1.8.0, arquitectura unificada y rendimiento).
+/* La venganza de Pou — PRIMERA PERSONA 3D REAL (v1.9.0, modo Torre POU.EXE).
    Inspirado en el original «BOU: Trapped Within»: cuidar a Bou en
    una casa cerrada que se corrompe por días y escapar de noche.
    Three.js empaquetado local (www/vendor/three.min.js, MIT, sin CDN:
@@ -156,6 +156,121 @@ let dialogue = [], dialogueT = 0, elapsed = 0;
 let runHeld = false, crouching = false, stamina = 100, exhausted = false;
 let timeTrial = false, escapeTime = 0, lastEscapeTime = null;
 let foodThrow = null, chew = { pet: null, t: 0 }, scrub = null, bubbleT = 0;
+/* Modo Torre POU.EXE (v1.9.0): adaptación del build Unity analizado
+   (FPS de hordas: 7 zonas/oleadas, jefe gigante, muerte al contacto,
+   oscuridad + linterna + ojos rojos). Escala móvil: oleadas cortas,
+   jefe de 20 impactos (el original: 99) y sin gore: los Poucitos
+   se desvanecen en chispas. No toca el guardado principal. */
+const TOWER_WAVES = [3, 6, 5, 5, 4, 3, 8]; // proporción de 3/66/51/52/44/20/84
+const TOWER_LINES = [
+  'Zona 1 · Se escuchan pasitos en la oscuridad…',
+  'Zona 2 · ¡Vienen más! Apunta con la mira y dispara.',
+  'Zona 3 · Sus ojos rojos te están mirando.',
+  'Zona 4 · No dejes que te toquen.',
+  'Zona 5 · La torre se está quedando sin luz…',
+  'Zona 6 · Casi llegas arriba. Respira.',
+  'Zona 7 · ¡El Pou gigante despertó!',
+];
+const TOWER_SPAWNS = [
+  { x: -7.5, z: -5.5 }, { x: 7.5, z: -5.5 }, { x: -7.5, z: 5.5 }, { x: 7.5, z: 5.5 },
+  { x: -6, z: 0.5 }, { x: 5.5, z: 0.5 }, { x: 0.5, z: -5.5 }, { x: -4.5, z: 5.8 },
+];
+let towerMode = false, towerWave = 0, towerEnemies = [], towerBossHp = 0;
+let towerShotCd = 0, towerKills = 0, towerBest = 0;
+try { towerBest = parseInt(localStorage.getItem('pou-venganza-torre-best') || '0', 10) || 0; } catch (e) {}
+function towerAlive() { return towerEnemies.filter(e => e.alive).length + (towerWave === 6 && towerBossHp > 0 ? 1 : 0); }
+function spawnTowerWave(w) {
+  towerWave = w;
+  towerEnemies = [];
+  const n = TOWER_WAVES[w];
+  for (let i = 0; i < n; i++) {
+    const sp = TOWER_SPAWNS[(i + w * 3) % TOWER_SPAWNS.length];
+    towerEnemies.push({ x: sp.x, z: sp.z, alive: true, speed: 1.15 + w * 0.14 + (i % 3) * 0.12, phase: i * 1.37 });
+  }
+  if (w === 6) { towerBossHp = 20; S.giant = { x: 6.6, z: -5.2 }; }
+  dialogue = []; dialogueT = 0;
+  say('Torre', TOWER_LINES[w]);
+  toast('🗼 ' + TOWER_LINES[w]);
+  sfx('phase');
+  if (w > towerBest) {
+    towerBest = w;
+    try { localStorage.setItem('pou-venganza-torre-best', String(towerBest)); } catch (e) {}
+  }
+}
+function startTower() {
+  const keep = { collected: S.collected, unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime };
+  S = newState();
+  S.collected = keep.collected; S.unlockedDay = keep.unlockedDay; S.bestEscapeTime = keep.bestEscapeTime;
+  S.day = 2; S.step = 0; S.flags.poulinaHere = false;
+  S.player = { x: 4.2, z: 2.2, yaw: Math.PI, pitch: 0 };
+  towerMode = true; towerKills = 0; towerShotCd = 0; towerBossHp = 0;
+  dialogue = []; dialogueT = 0;
+  resetRuntime();
+  screen = 'playing';
+  spawnTowerWave(0);
+  showPanels(); refreshHud(true);
+  return true;
+}
+function towerEnd(win) {
+  screen = win ? 'win' : 'caught';
+  S.ending = win ? 'torre' : null;
+  if (win) { towerBest = 7; try { localStorage.setItem('pou-venganza-torre-best', '7'); } catch (e) {} }
+  sfx(win ? 'win' : 'caught');
+  showPanels();
+}
+/* Disparo con la mira central (original: raycast, 0,3 s, munición infinita). */
+function shootTower() {
+  if (!towerMode || screen !== 'playing' || towerShotCd > 0) return false;
+  towerShotCd = 0.3;
+  sfx('laser');
+  const fwdX = -Math.sin(S.player.yaw), fwdZ = -Math.cos(S.player.yaw);
+  let best = null, bestScore = 0.86; // coseno mínimo ≈ apuntar de verdad
+  const consider = (x, z, ref, maxD) => {
+    const dx = x - S.player.x, dz = z - S.player.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.4 || d > (maxD || 18)) return;
+    const dot = (dx * fwdX + dz * fwdZ) / d;
+    if (dot > bestScore) { bestScore = dot; best = ref; }
+  };
+  for (const e of towerEnemies) if (e.alive) consider(e.x, e.z, e);
+  if (towerWave === 6 && towerBossHp > 0) consider(S.giant.x, S.giant.z, 'boss', 20);
+  if (!best) return true; // disparo al aire
+  if (best === 'boss') {
+    towerBossHp--; towerKills++;
+    say('Pou gigante', towerBossHp > 0 ? '¡AU! ¡Eso dolió! (' + towerBossHp + ')' : '¡NOOO! ¡La torre es tuya!');
+    sfx('pop');
+    if (towerBossHp <= 0 && towerAlive() === 0) towerEnd(true);
+  } else {
+    best.alive = false; towerKills++;
+    sfx('pop');
+    if (towerAlive() === 0) {
+      if (towerWave >= 6) towerEnd(true);
+      else spawnTowerWave(towerWave + 1);
+    }
+  }
+  refreshHud(true);
+  return true;
+}
+function updateTower(dt) {
+  if (towerShotCd > 0) towerShotCd -= dt;
+  for (const e of towerEnemies) {
+    if (!e.alive) continue;
+    followPet(e, S.player.x, S.player.z, e.speed, dt, 0);
+    if (Math.hypot(S.player.x - e.x, S.player.z - e.z) < 0.85) {
+      say('Poucito', '¡Te atrapé!');
+      towerEnd(false);
+      return;
+    }
+  }
+  if (towerWave === 6 && towerBossHp > 0) {
+    followPet(S.giant, S.player.x, S.player.z, 1.05, dt, 0);
+    S.bou.x = S.giant.x; S.bou.z = S.giant.z;
+    const d = Math.hypot(S.player.x - S.giant.x, S.player.z - S.giant.z);
+    if (d < 1.35) { towerEnd(false); return; }
+    heartT -= dt;
+    if (d < 6 && heartT <= 0) { heartT = clamp(d / 6, 0.45, 1); sfx('heart'); }
+  }
+}
 function fmtTime(sec) {
   if (!Number.isFinite(sec) || sec === null) return '—';
   const m = Math.floor(sec / 60), ss = sec - m * 60;
@@ -233,7 +348,7 @@ function migrateSave(p) {
     st.step = clamp(Number.isInteger(p.step) ? p.step : 0, 0, DAYS[st.day].steps.length - 1);
     st.carry = typeof p.carry === 'string' ? p.carry : null;
     if (p.needs && typeof p.needs === 'object') {
-      for (const pet of ['bou', 'poulina']) {
+      for (const pet of (towerMode ? [] : ['bou', 'poulina'])) {
         if (p.needs[pet]) for (const k of NEED_KEYS) {
           const n = Number(p.needs[pet][k]);
           if (Number.isFinite(n)) st.needs[pet][k] = clamp(n, 0, 100);
@@ -448,6 +563,7 @@ function nearestInteract() {
 }
 function interact() {
   if (screen !== 'playing') return false;
+  if (towerMode) return shootTower();
   const near = nearestInteract();
   if (!near) { toast(currentStep() ? currentStep().hint : ''); return false; }
   // Final secreto Poulina araña: paleta + pizza + caña junto a Poulina
@@ -474,10 +590,10 @@ function interact() {
 let keys = {}, joy = { x: 0, y: 0, id: null };
 let bobT = 0, heartT = 0, flicker = 1, stepSndT = 0;
 function isRunning(mag) {
-  return (runHeld || keys.run) && !crouching && !exhausted && stamina > 0 && mag > 0.05 && !S.flags.hasCar;
+  return (runHeld || keys.run) && !crouching && !exhausted && stamina > 0 && mag > 0.05 && (towerMode || !S.flags.hasCar);
 }
 function playerSpeed(inputMag) {
-  let base = S.day < 2 ? 2.6 : (S.flags.hasCar ? 4.4 : 1.65); // arrastrándose hasta el carrito
+  let base = towerMode ? 3.2 : (S.day < 2 ? 2.6 : (S.flags.hasCar ? 4.4 : 1.65)); // arrastrándose hasta el carrito
   if (crouching && !S.flags.hasCar) base *= 0.55; // agachado: lento pero sigiloso
   else if (isRunning(inputMag)) base *= 1.55; // correr: rápido, gasta energía y hace ruido
   return base;
@@ -521,7 +637,7 @@ function update(dt) {
     if (exhausted && stamina > 28) exhausted = false;
   }
   const stealth = crouching || (mag > 0.05 && mag < 0.45);
-  if (S.day === 2) escapeTime += dt; // cronómetro del escape (contrarreloj y normal)
+  if (S.day === 2 && !towerMode) escapeTime += dt; // cronómetro del escape
   if (mag > 0.05) {
     const n = Math.hypot(ix, iz);
     ix /= n; iz /= n;
@@ -536,7 +652,10 @@ function update(dt) {
   }
   S.player.stealth = stealth; S.player.running = running; S.player.crouching = crouching;
   // Mascotas que siguen y reaccionan.
-  if (S.day < 2) {
+  if (towerMode) {
+    updateTower(dt);
+    if (screen !== 'playing') return;
+  } else if (S.day < 2) {
     followPet(S.bou, S.player.x, S.player.z, S.day === 1 ? 1.9 : 1.6, dt, 1.7);
     if (S.flags.poulinaHere) followPet(S.poulina, S.player.x, S.player.z, 1.7, dt, 1.95);
     // Miradas inquietantes sutiles día 1/2: Bou se queda mirando a veces.
@@ -574,7 +693,7 @@ function update(dt) {
     }
   }
   // Coleccionables popó por proximidad.
-  for (const c of COLLECTIBLES) {
+  for (const c of (towerMode ? [] : COLLECTIBLES)) {
     if (S.collected.includes(c.id)) continue;
     if (Math.hypot(S.player.x - c.x, S.player.z - c.z) < 0.75) {
       S.collected.push(c.id);
@@ -588,7 +707,7 @@ function update(dt) {
   }
   // Tareas automáticas al llegar.
   const st = currentStep();
-  if (st && st.auto) {
+  if (!towerMode && st && st.auto) {
     const tp = targetPos();
     if (tp && Math.hypot(S.player.x - tp.x, S.player.z - tp.z) < 1.5) completeStep();
   }
@@ -637,6 +756,7 @@ function sfx(name) {
   else if (name === 'ball') tone(240, 0.16, 'sine', 0.09, 90);
   else if (name === 'steps') tone(95, 0.07, 'triangle', 0.045, 60);
   else if (name === 'knock') [0, 0.22].forEach(d => tone(72, 0.13, 'sine', 0.14, 48, d));
+  else if (name === 'laser') tone(1400, 0.16, 'sawtooth', 0.05, 220);
   else if (name === 'breath') tone(320, 0.5, 'sine', 0.02, 210);
 }
 function ambient() {
@@ -644,7 +764,8 @@ function ambient() {
   if (!soundOn) return;
   ambientTimer = setInterval(() => {
     if (!active || screen !== 'playing') return;
-    if (S.day === 2) { tone(98, 1.1, 'sine', 0.035); tone(104, 1.1, 'sine', 0.025, null, 0.5); sfx('breath'); if (Math.random() < 0.3) sfx('knock'); }
+    if (towerMode) { tone(73, 1.4, 'sine', 0.045); tone(110, 0.9, 'triangle', 0.02, 98, 0.4); if (Math.random() < 0.4) sfx('knock'); }
+    else if (S.day === 2) { tone(98, 1.1, 'sine', 0.035); tone(104, 1.1, 'sine', 0.025, null, 0.5); sfx('breath'); if (Math.random() < 0.3) sfx('knock'); }
     else if (S.day === 1) { tone(440, 0.7, 'sine', 0.018, 415); if (Math.random() < 0.25) sfx('knock'); }
     else { tone(523, 0.45, 'sine', 0.016); tone(659, 0.4, 'sine', 0.012, null, 0.35); }
   }, 2600);
@@ -655,22 +776,35 @@ function refreshHud(force) {
   const now = elapsed;
   if (!force && now - hudT < 0.25) return;
   hudT = now;
-  const dayEl = $('veng3d-day'); if (dayEl) dayEl.textContent = DAYS[S.day].title;
+  const dayEl = $('veng3d-day');
+  if (dayEl) dayEl.textContent = towerMode
+    ? '🗼 Torre POU.EXE · Zona ' + (towerWave + 1) + ' de 7'
+    : DAYS[S.day].title;
+  const towerEl = $('veng3d-tower');
+  if (towerEl) {
+    towerEl.classList.toggle('hidden', !towerMode);
+    if (towerMode) towerEl.textContent = '👁️ Quedan: ' + towerAlive() +
+      (towerWave === 6 && towerBossHp > 0 ? ' · Jefe: ' + towerBossHp + ' impactos' : '') +
+      ' · Apunta y toca DISPARAR';
+  }
   const hintEl = $('veng3d-hint');
   const st = currentStep();
-  if (hintEl) hintEl.textContent = st ? st.hint : '';
+  if (hintEl) hintEl.textContent = towerMode ? 'Sobrevive a las 7 zonas. Si te tocan, pierdes.' : (st ? st.hint : '');
   const carryEl = $('veng3d-carry');
-  if (carryEl) carryEl.textContent = (S.carry ? 'Llevas: ' + S.carry + ' · ' : '') + '💩 ' + S.collected.length + '/9';
+  if (carryEl) carryEl.textContent = towerMode ? '🎯 Poucitos ahuyentados: ' + towerKills : (S.carry ? 'Llevas: ' + S.carry + ' · ' : '') + '💩 ' + S.collected.length + '/9';
   const tasksEl = $('veng3d-tasks');
-  if (tasksEl && tasksEl.dataset && tasksEl.dataset.sig !== S.day + ':' + S.step) {
-    tasksEl.dataset.sig = S.day + ':' + S.step;
-    tasksEl.innerHTML = DAYS[S.day].steps.map((s, i) =>
+  if (tasksEl && tasksEl.dataset && tasksEl.dataset.sig !== (towerMode ? 'torre' + towerWave : S.day + ':' + S.step)) {
+    tasksEl.dataset.sig = towerMode ? 'torre' + towerWave : S.day + ':' + S.step;
+    tasksEl.innerHTML = towerMode
+      ? TOWER_LINES.map((s, i) => '<li class="' + (i < towerWave ? 'done' : (i === towerWave ? 'now' : '')) + '">' +
+        (i < towerWave ? '✓ ' : (i === towerWave ? '▶ ' : '· ')) + 'Zona ' + (i + 1) + ' · ' + TOWER_WAVES[i] + ' Poucitos' + (i === 6 ? ' + jefe' : '') + '</li>').join('')
+      : DAYS[S.day].steps.map((s, i) =>
       '<li class="' + (i < S.step ? 'done' : (i === S.step ? 'now' : '')) + '">' +
       (i < S.step ? '✓ ' : (i === S.step ? '▶ ' : '· ')) + s.label + '</li>').join('');
   }
   const needsEl = $('veng3d-needs');
   if (needsEl) {
-    const pets = S.flags.poulinaHere || S.day >= 1 ? ['bou', 'poulina'] : ['bou'];
+    const pets = towerMode ? [] : (S.flags.poulinaHere || S.day >= 1 ? ['bou', 'poulina'] : ['bou']);
     needsEl.innerHTML = pets.map(pet =>
       '<div class="veng3d-pet"><b>' + (pet === 'bou' ? 'Bou' : 'Poulina') + '</b>' +
       NEED_KEYS.map(k => '<span class="veng3d-need"><i>' + NEED_LABELS[k] + '</i>' +
@@ -692,7 +826,7 @@ function refreshHud(force) {
   if (fill && fill.style) fill.style.width = Math.round(stamina) + '%';
   const timer = $('veng3d-timer');
   if (timer) {
-    timer.classList.toggle('hidden', !(S.day === 2 && screen === 'playing'));
+    timer.classList.toggle('hidden', !(!towerMode && S.day === 2 && screen === 'playing'));
     timer.textContent = (timeTrial ? '⏱ CONTRARRELOJ ' : '⏱ ') + fmtTime(escapeTime) +
       (S.bestEscapeTime ? ' · Récord ' + fmtTime(S.bestEscapeTime) : '');
   }
@@ -704,7 +838,7 @@ function refreshHud(force) {
     if (crouchBtn.setAttribute) crouchBtn.setAttribute('aria-pressed', crouching ? 'true' : 'false');
   }
   const btn = $('veng-interact');
-  if (btn && btn.classList) btn.classList.toggle('ready', !!nearestInteract());
+  if (btn && btn.classList) { btn.classList.toggle('ready', towerMode || !!nearestInteract()); btn.textContent = towerMode ? 'DISPARAR' : 'INTERACTUAR'; }
   const toastEl = $('veng-toast');
   if (toastEl && toastDay >= 0 && toastDay !== S.day && elapsed <= toastUntil) {
     // La píldora superior anuncia el día: nunca debe quedar el día anterior.
@@ -716,6 +850,7 @@ const ENDINGS = {
   bueno: ['🎉 ¡ESCAPASTE!', 'Reparaste el carrito, distraíste a Bou y huiste de la casa. ¡Libre!'],
   malo: ['¡AHORA ERES SU MASCOTA!', 'Bou te atrapó en la oscuridad y te encerró en su cuarto. Sin gore: solo su mirada fija… para siempre.'],
   poulina: ['🕷️ FINAL SECRETO DE POULINA', 'Poulina araña llenó la casa de telarañas. Curaste a Bou, él la enfrentó… y ahora te mira fijamente, sin parpadear.'],
+  torre: ['🗼 ¡CONQUISTASTE LA TORRE!', 'Sobreviviste a las 7 zonas y ahuyentaste al Pou gigante. Créditos de la adaptación: modo inspirado en el build POU.EXE que compartiste.'],
   popos: ['💩 FINAL SECRETO DE LAS POPÓS', 'La Popó Gigante derrotó a Bou y la Señora Popó te rescató y te cuidó. ¡Final feliz y apestoso!'],
 };
 function showPanels() {
@@ -747,8 +882,16 @@ function showPanels() {
   if (wx) wx.textContent = end[1] + ' Coleccionables: ' + S.collected.length + ' de 9.' +
     (lastEscapeTime ? ' Tiempo de escape: ' + fmtTime(lastEscapeTime) + '.' : '') +
     (S.bestEscapeTime ? ' Récord: ' + fmtTime(S.bestEscapeTime) + '.' : '');
-  const ct = $('veng-caught-title'); if (ct) ct.textContent = ENDINGS.malo[0];
-  const cx = $('veng-caught-text'); if (cx) cx.textContent = ENDINGS.malo[1];
+  const ct = $('veng-caught-title');
+  if (ct) ct.textContent = towerMode ? '👁️ ¡TE ATRAPARON EN LA TORRE!' : ENDINGS.malo[0];
+  const cx = $('veng-caught-text');
+  if (cx) cx.textContent = towerMode
+    ? 'Un Poucito te tocó en la zona ' + (towerWave + 1) + ' de 7. En el original también pierdes al contacto: inténtalo otra vez.'
+    : ENDINGS.malo[1];
+  const retryBtn = $('veng-caught-retry-btn');
+  if (retryBtn) retryBtn.textContent = towerMode ? '↻ REINTENTAR LA TORRE' : '↻ REINTENTAR EL ESCAPE';
+  const towerBtn = $('veng-tower-btn');
+  if (towerBtn) towerBtn.textContent = '🗼 MODO TORRE POU.EXE' + (towerBest >= 7 ? ' ✓' : (towerBest > 0 ? ' · Zona ' + (towerBest + 1) + '/7' : ''));
   const snd = $('veng-sound-btn');
   if (snd) snd.textContent = soundOn ? '♪ SONIDO: SÍ' : '♪ SONIDO: NO';
   refreshHud(true);
@@ -763,6 +906,7 @@ let marker = null, flashlight = null, hemi = null, sun = null, roomLights = [];
 let collectMeshes = [], webGroup = null, stainGroup = null, boxMesh = null;
 let batteryMesh = null, wheelsMesh = null, noteMesh = null, ballMesh = null;
 let foodMesh = null, bubbleMeshes = [];
+let towerMeshes = [], towerLamps = null;
 const matCache = {};
 const geoCache = {};
 function geo(key, make) {
@@ -991,6 +1135,29 @@ function buildHouse() {
   marker.add(ring); marker.add(beam);
   scene.add(marker);
   /* Comida lanzada a la boca y burbujas de la esponja. */
+  /* Modo Torre: pool de Poucitos de ojos rojos brillantes (sin luces
+     dinámicas extra: brillo falso con material básico, como pide el
+     presupuesto móvil; el original usa 321 luces de ojos). */
+  towerMeshes = [];
+  for (let i = 0; i < 8; i++) {
+    const m = makePou(0xc98a5a, 0.72);
+    for (const sx of [-1, 1]) {
+      const glow = sph(0.055, 0xff2222, sx * 0.16, 0.68, 0.46, m);
+      glow.material = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
+      glow.castShadow = false;
+    }
+    m.visible = false;
+    towerMeshes.push(m);
+  }
+  towerLamps = new THREE.Group();
+  for (const [lx, lz] of [[-8.6, -6.6], [8.6, -6.6], [-8.6, 6.6], [8.6, 6.6], [0, -0.6]]) {
+    const lamp = sph(0.14, 0x39ff88, lx, 2.75, lz, towerLamps);
+    lamp.material = new THREE.MeshBasicMaterial({ color: 0x39ff88 });
+    lamp.castShadow = false;
+    cyl(0.03, 0.03, 0.35, 0x333333, lx, 2.95, lz, towerLamps, 8);
+  }
+  towerLamps.visible = false;
+  scene.add(towerLamps);
   foodMesh = sph(0.16, 0xf2a541, 0, -5, 0);
   foodMesh.visible = false;
   bubbleMeshes = [];
@@ -1184,30 +1351,37 @@ function syncScene() {
   flashlight.intensity = day === 2 ? 2.4 * flicker : 0;
   webGroup.visible = day === 2 || S.flags.poulinaSpider;
   stainGroup.visible = day >= 1;
-  boxMesh.visible = day === 1 && S.step === 0;
-  batteryMesh.visible = day === 2 && S.step === 0;
-  wheelsMesh.visible = day === 2 && S.step <= 1;
-  noteMesh.visible = day === 1 && S.step >= 9;
+  boxMesh.visible = !towerMode && day === 1 && S.step === 0;
+  batteryMesh.visible = !towerMode && day === 2 && S.step === 0;
+  wheelsMesh.visible = !towerMode && day === 2 && S.step <= 1;
+  noteMesh.visible = !towerMode && day === 1 && S.step >= 9;
   ballMesh.visible = true;
   collectMeshes.forEach((m, i) => {
-    m.visible = !S.collected.includes(i);
+    m.visible = !towerMode && !S.collected.includes(i);
     m.rotation.y = elapsed * 1.4 + i;
     m.position.y = REDUCED_MOTION ? 0 : Math.sin(elapsed * 2.4 + i) * 0.05;
   });
   const tp = targetPos();
-  marker.visible = screen === 'playing' && !!tp;
+  marker.visible = !towerMode && screen === 'playing' && !!tp;
   if (tp) {
     marker.position.set(tp.x, 0, tp.z);
     const s = 1 + Math.sin(elapsed * 4) * 0.12;
     marker.scale.set(s, 1, s);
   }
+  if (towerLamps) towerLamps.visible = towerMode;
+  towerMeshes.forEach((m, i) => {
+    const e = towerMode ? towerEnemies[i] : null;
+    m.visible = !!(e && e.alive);
+    if (e && e.alive) animatePou(m, e.x, e.z, { hop: true, phase: e.phase, scary: true, spider: false, scale: 0.72 });
+  });
+  bouMesh.visible = !towerMode || (towerWave === 6 && towerBossHp > 0);
   const jealousScary = day === 1 && S.jealous >= 55;
   animatePou(bouMesh, day === 2 ? S.giant.x : S.bou.x, day === 2 ? S.giant.z : S.bou.z, {
     hop: day < 2, phase: 0, scary: day === 2 || jealousScary,
     spider: day === 2 && !S.flags.poulinaSpider,
     scale: day === 2 ? 2.35 : 1 + S.jealous / 420,
   });
-  poulinaMesh.visible = S.flags.poulinaHere || day >= 1;
+  poulinaMesh.visible = !towerMode && (S.flags.poulinaHere || day >= 1);
   animatePou(poulinaMesh, S.poulina.x, S.poulina.z, {
     hop: day < 2, phase: 1.7, scary: S.flags.poulinaSpider,
     spider: S.flags.poulinaSpider, scale: S.flags.poulinaSpider ? 2.1 : 0.82,
@@ -1232,7 +1406,7 @@ function syncScene() {
   });
   poopMesh.visible = S.ending === 'popos';
   if (poopMesh.visible) poopMesh.position.set(S.giant.x + 1.6, 0, S.giant.z);
-  carMesh.visible = day === 2;
+  carMesh.visible = !towerMode && day === 2;
   if (S.flags.hasCar && day === 2) {
     carMesh.position.set(S.player.x, 0, S.player.z);
     carMesh.rotation.y = S.player.yaw + Math.PI;
@@ -1241,7 +1415,7 @@ function syncScene() {
     carMesh.rotation.y = 0.6;
   }
   /* Cámara primera persona con balanceo y altura según estado. */
-  const eye = crouching ? 0.95 : (day === 2 ? (S.flags.hasCar ? 1.28 : 0.72) : 1.55);
+  const eye = crouching ? 0.95 : (towerMode ? 1.55 : (day === 2 ? (S.flags.hasCar ? 1.28 : 0.72) : 1.55));
   const bob = REDUCED_MOTION ? 0 : Math.sin(bobT * 2) * 0.035;
   camera.position.set(S.player.x, eye + bob, S.player.z);
   camera.rotation.order = 'YXZ';
@@ -1320,6 +1494,7 @@ function resetRuntime() {
   foodThrow = null; scrub = null; chew = { pet: null, t: 0 };
 }
 function startDay(day, trial) {
+  towerMode = false;
   day = clamp(day, 0, 2);
   if (day > S.unlockedDay) { toast('🔒 Ese día aún está bloqueado'); return false; }
   const keep = { collected: S.collected, unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime };
@@ -1343,6 +1518,7 @@ function startDay(day, trial) {
   return true;
 }
 function newGame() {
+  towerMode = false;
   const keep = { unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime };
   S = newState();
   S.unlockedDay = keep.unlockedDay; S.bestEscapeTime = keep.bestEscapeTime;
@@ -1354,6 +1530,7 @@ function newGame() {
   save(); showPanels(); toast(DAYS[0].title, 0); sfx('start');
 }
 function continueGame() {
+  towerMode = false;
   const p = loadSave();
   if (!p) { newGame(); return; }
   S = p; dialogue = []; dialogueT = 0;
@@ -1373,6 +1550,7 @@ function restartDay() {
   save(); showPanels(); toast('Día reiniciado: ' + DAYS[day].title, day);
 }
 function retryEscape() {
+  if (towerMode) { startTower(); return; }
   giantDistract = { t: 0, x: 0, z: 0, sleep: false };
   resetRuntime();
   S.day = 2; S.step = 0; S.carry = null; S.ending = null;
@@ -1400,7 +1578,7 @@ function disposeScene() {
   bouMesh = poulinaMesh = poopMesh = carMesh = marker = null;
   flashlight = hemi = sun = null; roomLights = []; collectMeshes = [];
   webGroup = stainGroup = boxMesh = batteryMesh = wheelsMesh = noteMesh = ballMesh = null;
-  foodMesh = null; bubbleMeshes = [];
+  foodMesh = null; bubbleMeshes = []; towerMeshes = []; towerLamps = null;
 }
 function exitToSelector() {
   active = false;
@@ -1515,6 +1693,7 @@ function setupInput() {
   };
   bind('veng-new-btn', () => { audio(); newGame(); ambient(); });
   [1, 2, 3].forEach(n => bind('veng-day' + n + '-btn', () => { audio(); startDay(n - 1, false); ambient(); }));
+  bind('veng-tower-btn', () => { audio(); startTower(); ambient(); });
   bind('veng-timetrial-btn', () => { audio(); startDay(2, true); ambient(); });
   const runBtn = $('veng-run-btn');
   if (runBtn) {
@@ -1596,7 +1775,7 @@ function diagnostics() {
 }
 window.VENGANZA3D_TEST = {
   diagnostics,
-  start, newGame, continueGame, interact, interactStation, closeNote, startDay, disposeScene, fmtTime,
+  start, newGame, continueGame, interact, interactStation, closeNote, startDay, disposeScene, fmtTime, startTower, shootTower, spawnTowerWave,
   retryEscape, restartDay, update, loadSave, migrateSave, hitsWall, moveActor,
   nextWaypoint, nearestInteract, distractGiant, finishEnding, secretReady,
   get state() {
@@ -1610,6 +1789,8 @@ window.VENGANZA3D_TEST = {
       timeTrial, escapeTime, lastEscapeTime, flicker,
       foodThrow: !!foodThrow, scrubbing: !!scrub, chewing: chew.t > 0,
       threeOK,
+      tower: { mode: towerMode, wave: towerWave, alive: towerAlive(), bossHp: towerBossHp, kills: towerKills, best: towerBest,
+        enemies: towerEnemies.map(e => ({ x: e.x, z: e.z, alive: e.alive })) },
       stepLabel: currentStep() ? currentStep().label : null,
       dialogue: dialogue.map(d => ({ ...d })), toast: toastMsg, dayTitle: DAYS[S.day].title };
   },
@@ -1624,6 +1805,7 @@ window.VENGANZA3D_TEST = {
   setUnlockedDay(v) { S.unlockedDay = clamp(v, 0, 2); },
   setJoy(x, y) { joy.x = x; joy.y = y; },
   collectAll() { S.collected = COLLECTIBLES.map(c => c.id); },
+  TOWER_WAVES,
   say, clearDialogue() { dialogue = []; dialogueT = 0; },
   DAYS, STATIONS, COLLECTIBLES,
 };

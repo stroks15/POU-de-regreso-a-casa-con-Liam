@@ -56,7 +56,7 @@
           <span class="game-card-sub">Terror y supervivencia · Primera persona 3D</span><span class="game-card-desc">Cuida a Bou y a Poulina… y escapa de noche en el carrito. Terror suave, días y finales.</span>
         </button>
       </div>
-      <p class="selector-version">v1.8.0 · Una sola APK · 3D real optimizado</p>
+      <p class="selector-version">v1.9.0 · Una sola APK · 3D real optimizado</p>
     </div>
 
     <!-- Pantalla de título (como el original) -->
@@ -64,7 +64,7 @@
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
       <div id="logo-fallback" class="logo hidden">POU <span>DE REGRESO A CASA</span></div>
-      <div class="version">v1.8.0 · 3D real</div>
+      <div class="version">v1.9.0 · 3D real</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
@@ -224,6 +224,7 @@
         <div id="veng3d-dialogue" class="veng3d-dialogue hidden" role="status" aria-live="polite"></div>
         <div id="veng3d-status" class="veng3d-status" aria-live="polite">
           <span id="veng3d-timer" class="veng3d-timer hidden">⏱ 0:00.0</span>
+          <span id="veng3d-tower" class="veng3d-timer hidden"></span>
           <span class="veng3d-stamina"><i>Energía</i><em><u id="veng3d-stamina-fill"></u></em></span>
         </div>
       </div>
@@ -247,6 +248,8 @@
           <button id="veng-day3-btn" class="btn-green veng-day-btn">DÍA 3</button>
         </div>
         <button id="veng-timetrial-btn" class="btn-green">⏱ CONTRARRELOJ: ESCAPE</button>
+        <button id="veng-tower-btn" class="btn-green">🗼 MODO TORRE POU.EXE</button>
+        <p class="small-note">7 zonas de Poucitos de ojos rojos y un jefe gigante, adaptado del build POU.EXE. Apunta con la mira y dispara; si te tocan, pierdes.</p>
         <p id="veng-best-time" class="small-note"></p>
         <button id="veng-2d-btn" class="btn-green">🗺️ VERSIÓN 2D CLÁSICA</button>
         <button id="veng-menu-exit-btn" class="btn-green">🎮 CAMBIAR DE JUEGO</button>
