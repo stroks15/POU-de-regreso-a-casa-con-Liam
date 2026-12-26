@@ -122,28 +122,29 @@ section('Bases sólidas flotando (Normal y Adulto) / Kids libre');
 for (const mode of ['normal', 'adult']) {
   T.setGameMode(mode);
   T.startLevel(0); T.setRunning(true);
-  // Bajo la plataforma de la casa [560,470,300,44]: no la atraviesa.
-  T.player.x = 650; T.player.y = 540; T.player.vx = 0; T.player.vy = 0;
+  // Bajo la plataforma de la casa [660,420,260,44] (niveles propios
+  // v2.2.0 de Normal/Adulto): no la atraviesa.
+  T.player.x = 730; T.player.y = 540; T.player.vx = 0; T.player.vy = 0;
   T.toggleFloat();
   check(mode + ': se infla bajo la base', T.floatMode === true);
   run(2.5);
   check(mode + ': flotando NO atraviesa la base desde abajo',
-    T.player.y >= 470 + 44 - 1, 'y=' + T.player.y.toFixed(1));
+    T.player.y >= 420 + 44 - 1, 'y=' + T.player.y.toFixed(1));
   // Por el lado: tampoco se cuela.
   T.startLevel(0); T.setRunning(true);
-  T.player.x = 500; T.player.y = 430; T.player.vx = 0; T.player.vy = 0;
+  T.player.x = 590; T.player.y = 380; T.player.vx = 0; T.player.vy = 0;
   T.toggleFloat();
   T.setHeld(false, true);
   run(2);
   T.setHeld(false, false);
   check(mode + ': flotando NO atraviesa la base por el lado',
-    T.player.x + T.player.w <= 560 + 1 || T.player.y + T.player.h <= 470,
+    T.player.x + T.player.w <= 660 + 1 || T.player.y + T.player.h <= 420,
     'x=' + T.player.x.toFixed(1) + ' y=' + T.player.y.toFixed(1));
   // Aterrizaje sobre la base.
   T.startLevel(0); T.setRunning(true);
-  T.player.x = 650; T.player.y = 360; T.player.vy = 200;
+  T.player.x = 700; T.player.y = 300; T.player.vy = 200;
   run(1.5);
-  check(mode + ': aterriza sobre la base', Math.abs(T.player.y - (470 - 52)) < 2 && T.player.ground,
+  check(mode + ': aterriza sobre la base', Math.abs(T.player.y - (420 - 52)) < 2 && T.player.ground,
     'y=' + T.player.y.toFixed(1));
 }
 T.setGameMode('kids');
@@ -159,7 +160,7 @@ check('kids: el apuntado sigue libre y cruza la base',
 /* ---------- Compuerta solo con el botón presionado ---------- */
 section('Compuerta con botón presionado (mismo color)');
 T.setGameMode('normal');
-T.startLevel(5); T.setRunning(true); // nivel 6: botón 700,632 y caja junto a él
+T.startLevel(4); T.setRunning(true); // Normal nivel 5 propio: botón y caja
 check('la compuerta empieza cerrada', T.gateOpen === false);
 check('botón y compuerta comparten color',
   T.world.button.color === T.world.gate.color);
@@ -169,6 +170,7 @@ T.player.x = 100; T.player.y = 580;
 run(0.3);
 check('con la caja encima, la compuerta se abre', T.gateOpen === true);
 box.x = 850; box.y = 596; box.vy = 0;
+T.world.enemies.forEach(e => { e.baseX = 120; e.range = 0; e.x = 120; });
 run(0.3);
 check('al quitar la caja, la compuerta se cierra', T.gateOpen === false);
 T.player.x = T.world.button.x + 8; T.player.y = T.world.button.y - 52;
@@ -177,14 +179,14 @@ check('Pou normal sobre el botón la abre', T.gateOpen === true);
 T.player.x = 100; T.player.y = 580;
 run(0.3);
 check('al bajarse Pou, se cierra otra vez', T.gateOpen === false);
-// El jabalí también presiona el botón (nivel 12).
-T.startLevel(11); T.setRunning(true);
+// Un enemigo también presiona el botón (Normal nivel 5, jabalí).
+T.startLevel(4); T.setRunning(true);
 const boar = T.world.enemies[0];
 boar.baseX = T.world.button.x + 6; boar.range = 0; boar.phase = 0;
 boar.x = boar.baseX; boar.y = T.world.button.y - 40;
 T.player.x = 850; T.player.y = 580;
 run(0.3);
-check('el jabalí sobre el botón abre la compuerta', T.gateOpen === true);
+check('el enemigo sobre el botón abre la compuerta', T.gateOpen === true);
 
 /* ---------- Los 24 niveles en los 3 modos ---------- */
 section('24 niveles x 3 modos: geometría y peso para la compuerta');
@@ -193,9 +195,10 @@ let geometryOk = true, weightOk = true, colorOk = true;
 for (const mode of ['normal', 'kids', 'adult']) {
   for (let n = 1; n <= 24; n++) {
     const lv = T.buildLevel(n, mode);
+    const fin = lv.screens ? lv.screens[lv.screens.length - 1] : lv;
     const spawn = { x: lv.spawn.x, y: lv.spawn.y, w: 40, h: 52 };
-    const door = T.doorRect(lv);
-    for (const p of lv.plats) {
+    const door = T.doorRect(fin);
+    for (const p of fin.plats) {
       const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
       if (intersects(spawn, r)) { geometryOk = false; console.log('    spawn incrustado', mode, n); }
       // La puerta se apoya sobre su plataforma: no debe estar dentro de ninguna.
@@ -203,10 +206,10 @@ for (const mode of ['normal', 'kids', 'adult']) {
         geometryOk = false; console.log('    puerta incrustada', mode, n);
       }
     }
-    if (lv.button) {
-      const hasWeight = lv.boxes.some(b => !b.hanging) || lv.rocks.length > 0 || lv.enemies.length > 0;
+    if (fin.button) {
+      const hasWeight = fin.boxes.some(b => !b.hanging) || fin.rocks.length > 0 || fin.enemies.length > 0;
       if (!hasWeight) { weightOk = false; console.log('    sin peso para el botón', mode, n); }
-      if (!lv.gate || lv.button.color !== lv.gate.color) { colorOk = false; console.log('    color distinto', mode, n); }
+      if (!fin.gate || fin.button.color !== fin.gate.color) { colorOk = false; console.log('    color distinto', mode, n); }
     }
     if (mode === 'kids' && (lv.button || lv.gate || lv.spikes.length)) {
       geometryOk = false; console.log('    kids con peligros', n);
@@ -223,7 +226,8 @@ check('botón y compuerta del mismo color siempre', colorOk);
    peso); comprueba que la geometría permite llegar a la puerta. */
 section('Alcanzabilidad de la casa con bases sólidas (BFS)');
 function reachable(n, mode) {
-  const lv = T.buildLevel(n, mode);
+  const bruto = T.buildLevel(n, mode);
+  const lv = bruto.screens ? bruto.screens[bruto.screens.length - 1] : bruto;
   const solids = lv.plats.map(p => ({ x: p[0], y: p[1], w: p[2], h: p[3] }))
     .concat((lv.ceilings || []).map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] })))
     .concat((lv.planks || []).map(p => ({ x: p.x, y: p.y, w: p.w, h: p.h })));
@@ -324,7 +328,7 @@ T.setGameMode('normal');
 function settle() {
   // Suelo firme lejos del resorte del spawn del nivel 1.
   T.startLevel(0); T.setRunning(true);
-  T.player.x = 200; T.player.y = 588; T.player.vx = 0; T.player.vy = 0;
+  T.player.x = 90; T.player.y = 588; T.player.vx = 0; T.player.vy = 0;
   run(0.1);
 }
 // Coyote: saltar un instante después de salir del borde.
@@ -338,7 +342,7 @@ check('coyote time: salta tras salir del borde', T.player.vy < -400,
 T.releaseJump();
 // Buffer: pulsar justo antes de aterrizar salta al tocar el suelo.
 settle();
-T.player.x = 200; T.player.y = 480; T.player.vy = 300; T.player.ground = false;
+T.player.x = 40; T.player.y = 480; T.player.vy = 300; T.player.ground = false;
 run(0.15); // que caduque el coyote del suelo anterior
 T.jump();
 check('buffer: la pulsación en el aire se guarda', T.jumpBufferT > 0 && T.player.vy > 0);
@@ -348,7 +352,7 @@ check('buffer: salta en cuanto aterriza', T.player.vy < 0,
 T.releaseJump();
 // Buffer caducado: pulsar muy pronto no salta al aterrizar después.
 settle();
-T.player.x = 200; T.player.y = 200; T.player.vy = 0; T.player.ground = false;
+T.player.x = 90; T.player.y = 200; T.player.vy = 0; T.player.ground = false;
 run(0.15);
 T.jump();
 run(1.2);
@@ -389,11 +393,11 @@ check('zona muerta: fuera reescala desde 0',
   Math.abs(T.applyDeadzone(0.56) - 0.5) < 0.001 && T.applyDeadzone(-1) === -1);
 // Corrección de esquina: rozar el borde de una base al subir.
 settle();
-T.player.x = 528; T.player.y = 512; T.player.vx = 0; T.player.vy = -160;
+T.player.x = 368; T.player.y = 470; T.player.vx = 0; T.player.vy = -160;
 T.player.ground = false;
 T.update(DT);
 check('corrección de esquina desliza y sigue subiendo',
-  T.player.x <= 521 && T.player.vy < 0,
+  T.player.x <= 361 && T.player.vy < 0,
   'x=' + T.player.x.toFixed(0) + ' vy=' + T.player.vy.toFixed(0));
 
 /* ---------- Paso fijo de simulación (skill physics-tuning) ---------- */
@@ -414,10 +418,10 @@ check('si el principal está corrupto se lee el respaldo',
   T.unlocked === 7 && T.totalScore === 123);
 T.saveProgress();
 const savedV2 = JSON.parse(storage.get('pou-progress'));
-check('al guardar se estampa la versión 2', savedV2.version === 2 && savedV2.unlocked === 7);
+check('al guardar se estampa la versión 3 por modo', savedV2.version === 3 && savedV2.unlocked === 7 && savedV2.unlockedByMode.kids === 7);
 T.saveProgress();
 const bakV2 = JSON.parse(storage.get('pou-progress-bak'));
-check('antes de sobrescribir queda respaldo válido', bakV2.version === 2);
+check('antes de sobrescribir queda respaldo válido', bakV2.version === 3);
 storage.set('pou-progress', JSON.stringify({ version: 99, unlocked: 24 }));
 T.loadProgress();
 check('un guardado de versión futura se detecta', T.progressFromNewer === true);
@@ -487,9 +491,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 2.0.0 en package.json', pkg.version === '2.0.0', pkg.version);
+check('versión 2.3.0 en package.json', pkg.version === '2.3.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 2.0.0 visible en pantallas', indexHtml3d.includes('v2.0.0') && !indexHtml3d.includes('v1.9.0'));
+check('versión 2.3.0 visible en pantallas', indexHtml3d.includes('v2.3.0') && !indexHtml3d.includes('v2.2.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -676,7 +680,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v2.0.0'));
+  indexHtml3d.includes('v2.3.0'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -694,13 +698,13 @@ for (const mode of ['normal', 'kids', 'adult']) {
       [d.ruedas, w.wheels.length], [d.pinchos, w.spikes.length],
       [d.estrellas, w.stars.length], [d.resortes, w.springs.length],
       [d.checkpoints, w.checkpoints.length], [d.boton, w.button ? 1 : 0],
-      [d.compuerta, w.gate ? 1 : 0], [d.casa, 1]];
+      [d.compuerta, w.gate ? 1 : 0], [d.casa, w.house ? 1 : 0], [d.tronco, w.trunk ? 1 : 0]];
     if (!pairs.every(([a, b]) => a === b)) { okAll = false; detail = 'nivel ' + n; break; }
   }
   check('24 niveles mapean completos a la escena 3D (' + mode + ')', okAll, detail);
 }
-const d7 = R3.describeLevel(T.buildLevel(7, 'normal'));
-check('nivel 7 tiene caja, botón, compuerta y casa para el 3D',
+const d7 = R3.describeLevel(T.buildLevel(5, 'normal'));
+check('nivel 5 Normal tiene caja, botón, compuerta y casa para el 3D',
   d7.cajas >= 1 && d7.boton === 1 && d7.compuerta === 1 && d7.casa === 1, JSON.stringify(d7));
 // Sin WebGL (este entorno no carga Three.js) el render devuelve false
 // y game.js dibuja el Canvas 2D de siempre: el juego sigue jugable.
@@ -730,7 +734,7 @@ check('la capa 3D carga antes que game.js y Three.js va local',
 
 /* ---------- Fase 3 v1.8.0: rendimiento medido ---------- */
 section('Fase 3 v1.8.0: instancing, precompilación y presupuestos');
-const regresoSrc = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+const regresoSrc = fs.readFileSync(path.join(root, "www/regreso3d.js"), "utf8");
 const venganzaSrc = fs.readFileSync(path.join(root, 'www/venganza3d.js'), 'utf8');
 const arq = fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8');
 // Presupuesto medido en playtest headless WebGL (844x390): Regreso N7
@@ -856,6 +860,193 @@ check('PERSONAJES.md documenta la biblia en español',
   bibliaDoc.includes('Jabalí naranja') && bibliaDoc.includes('contramarcha'));
 check('sin luces dinámicas extra en la fábrica de personajes',
   !personajesSrc.includes('PointLight') && !personajesSrc.includes('SpotLight'));
+
+/* ---------- v2.1.0: movimiento, casa ampliada, picos ---------- */
+section('v2.1.0: movimiento vivo, casa ampliada y picos 3D');
+check('movimiento con apoyo/balanceo, codo y reacciones',
+  personajesSrc.includes('cicloPie') && personajesSrc.includes('reaccion') &&
+  personajesSrc.includes('resorte') && personajesSrc.includes('gaitPhase'));
+const regresoSrc210 = fs.readFileSync(path.join(root, "www/regreso3d.js"), "utf8");
+check('picos con base, franja de aviso y puntas brillantes',
+  regresoSrc210.includes("metalBright") && regresoSrc210.includes("franja"));
+const venganzaSrc210 = fs.readFileSync(path.join(root, 'www/venganza3d.js'), 'utf8');
+check('casa ampliada con estudio y patio recorribles',
+  venganzaSrc210.includes('estudio') && venganzaSrc210.includes('patio') &&
+  venganzaSrc210.includes('resolveCamera'));
+
+/* ---------- v2.2.0: niveles por modo, enemigos, inflado, giroscopio, continuar ---------- */
+section('v2.2.0: niveles distintos por modo y enemigos nuevos');
+const firmaNivel = lv => JSON.stringify([lv.plats, lv.ceilings, lv.house, lv.spawn]);
+let distintosOk = true, enemigosOk = true, kidsLimpio = true;
+const tiposNormal = new Set(), tiposAdulto = new Set();
+for (let n = 1; n <= 24; n++) {
+  const k = T.buildLevel(n, 'kids'), no = T.buildLevel(n, 'normal'), ad = T.buildLevel(n, 'adult');
+  if (firmaNivel(k) === firmaNivel(no) || firmaNivel(k) === firmaNivel(ad) ||
+      firmaNivel(no) === firmaNivel(ad)) { distintosOk = false; console.log('    nivel no distinto', n); }
+  if (!no.enemies.length || !(ad.screens || [ad]).every(sc => sc.enemies.length)) enemigosOk = false;
+  no.enemies.forEach(e => tiposNormal.add(e.kind || 'jabali'));
+  (ad.screens || [ad]).forEach(sc => sc.enemies.forEach(e => tiposAdulto.add(e.kind || 'jabali')));
+  if (k.enemies.length && n < 12) kidsLimpio = false; // Kids conserva lo suyo
+}
+check('los 24 niveles son distintos entre Kids, Normal y Adulto', distintosOk);
+check('Normal y Adulto tienen enemigos en los 24 niveles', enemigosOk);
+check('tipos de enemigo en Normal: jabalí, saltador, volador, pinchos, perseguidor y jefe',
+  ['jabali', 'saltador', 'volador', 'pinchos', 'perseguidor', 'jefe'].every(t => tiposNormal.has(t)),
+  [...tiposNormal].join(','));
+check('tipos de enemigo en Adulto con jefe de mundo',
+  ['saltador', 'volador', 'pinchos', 'perseguidor', 'jefe'].every(t => tiposAdulto.has(t)),
+  [...tiposAdulto].join(','));
+const pantallaFinal = lv => lv.screens ? lv.screens[lv.screens.length - 1] : lv;
+check('jefe al cerrar mundos: Normal 12/24 y Adulto 6/12/18/24',
+  T.buildLevel(12, 'normal').enemies.some(e => e.kind === 'jefe') &&
+  T.buildLevel(24, 'normal').enemies.some(e => e.kind === 'jefe') &&
+  [6, 12, 18, 24].every(n => pantallaFinal(T.buildLevel(n, 'adult')).enemies.some(e => e.kind === 'jefe')));
+check('Adulto exige lógica y flotar preciso (botón y corredor de pinchos)',
+  [1, 3, 5].every(n => !!pantallaFinal(T.buildLevel(n, 'adult')).button) &&
+  T.buildLevel(2, 'adult').ceilings.length > 0 && T.buildLevel(2, 'adult').spikes[0].w >= 400);
+// Movimiento de cada tipo de enemigo.
+function mueveEnemigo(kind) {
+  T.setGameMode('adult'); T.startLevel(0); T.setRunning(true);
+  T.world.enemies = [{ kind, x: 500, y: 600, baseY: 600, w: 44, h: 40, baseX: 500,
+    range: 100, speed: 1, phase: 0, sight: 300, chaseSpeed: 100, ampY: 80, face: 1 }];
+  T.player.x = 560; T.player.y = 588;
+  const x0 = T.world.enemies[0].x, y0 = T.world.enemies[0].y;
+  run(0.8);
+  const e = T.world.enemies[0];
+  return Math.abs(e.x - x0) > 2 || Math.abs(e.y - y0) > 2;
+}
+check('saltador, volador y pinchos móviles se mueven',
+  mueveEnemigo('saltador') && mueveEnemigo('volador') && mueveEnemigo('pinchos'));
+check('perseguidor y jefe persiguen a Pou en su tramo',
+  mueveEnemigo('perseguidor') && mueveEnemigo('jefe'));
+
+section('v2.2.0: desbloqueo solo para el modo escogido');
+// Migración: guardado compartido viejo concede a los tres modos.
+storage.set('pou-progress', JSON.stringify({ version: 2, unlocked: 9, levelStars: [3, 2] }));
+T.loadProgress();
+check('migración: lo ya desbloqueado queda en los tres modos',
+  T.unlockedByMode.kids === 9 && T.unlockedByMode.normal === 9 && T.unlockedByMode.adult === 9);
+// Completar en Normal solo desbloquea en Normal.
+T.setGameMode('normal'); T.startLevel(9); T.setRunning(true);
+T.completeLevel();
+check('pasar el nivel 10 en Normal desbloquea el 11 solo en Normal',
+  T.unlockedByMode.normal === 11 && T.unlockedByMode.kids === 9 && T.unlockedByMode.adult === 9,
+  JSON.stringify(T.unlockedByMode));
+const saved220 = JSON.parse(storage.get('pou-progress'));
+check('el guardado v3 lleva el progreso por modo',
+  saved220.version === 3 && saved220.unlockedByMode.normal === 11 && saved220.unlockedByMode.kids === 9);
+
+section('v2.2.0: Pou inflado de la imagen nueva y giroscopio solo para flotar');
+const personajes220 = fs.readFileSync(path.join(root, 'www/personajes3d.js'), 'utf8');
+const regreso220 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+check('versión inflada: boca en D, brazos arriba, pies colgando, transición suave',
+  personajes220.includes('inflado') && personajes220.includes('0x5e150e') &&
+  personajes220.includes('saludando') && regreso220.includes('inflado: snap.floatMode'));
+T.setGameMode('normal'); T.startLevel(0); T.setRunning(true);
+T.player.x = 90; T.player.y = 588; run(0.1);
+T.setGyro(true, 0.9, 0); // inclinar a un lado NO camina a Pou
+run(0.6);
+check('giroscopio a un lado no mueve a Pou caminando', Math.abs(T.player.vx) < 5 && !T.floatMode,
+  'vx=' + T.player.vx.toFixed(1));
+T.setGyro(true, 0, -0.6); // inclinar adelante = inflarse/flotar
+run(0.2);
+check('inclinar hacia adelante infla a Pou y flota', T.floatMode === true);
+T.setGyro(true, 0.8, -0.2); // ya flotando, el lado dirige la flotación
+run(0.8);
+check('flotando, inclinar a un lado dirige la flotación', T.player.vx > 20,
+  'vx=' + T.player.vx.toFixed(1));
+T.setGyro(true, 0, 0.9); // atrás fuerte = desinflarse
+run(0.2);
+check('inclinar fuerte hacia atrás desinfla a Pou', T.floatMode === false);
+T.setGyro(false, 0, 0);
+const index220 = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
+check('la ayuda dice que el giroscopio solo sirve para flotar',
+  index220.includes('SOLO sirve para flotar') && index220.includes('Caminar y saltar es con los botones'));
+
+section('v2.2.0: La venganza guarda y Continuar restaura donde ibas');
+const V3b = sandbox.VENGANZA3D_TEST;
+storage.delete('pou-venganza-progress'); storage.delete('pou-venganza-progress-bak');
+V3b.newGame();
+V3b.setDayStep(1, 2);
+V3b.teleport(-5.5, 3.5, 1.2);
+V3b.save();
+const guardadoV = JSON.parse(storage.get('pou-venganza-progress'));
+check('se guarda día, tarea y posición exacta',
+  guardadoV.day === 1 && guardadoV.step === 2 &&
+  Math.abs(guardadoV.player.x - -5.5) < 0.01 && Math.abs(guardadoV.player.z - 3.5) < 0.01);
+V3b.setDayStep(0, 0); V3b.teleport(4.2, 2.2, 3.1); // como si reabrieras la app
+V3b.continueGame();
+check('Continuar restaura día, tarea y posición',
+  V3b.state.day === 1 && V3b.state.step === 2 &&
+  Math.abs(V3b.state.player.x - -5.5) < 0.01 && Math.abs(V3b.state.player.z - 3.5) < 0.01,
+  JSON.stringify(V3b.state.player));
+// Salir sin completar tarea también guarda (autoguardado al salir).
+V3b.teleport(1.5, -2.5, 0.5);
+V3b.exitToSelector();
+const guardadoSalida = JSON.parse(storage.get('pou-venganza-progress'));
+check('salir al selector guarda la posición aunque no completes tarea',
+  Math.abs(guardadoSalida.player.x - 1.5) < 0.01 && Math.abs(guardadoSalida.player.z - -2.5) < 0.01);
+// La Torre no pisa la partida principal.
+V3b.startTower();
+V3b.save();
+const guardadoTorre = JSON.parse(storage.get('pou-venganza-progress'));
+check('la Torre no sobrescribe el guardado principal',
+  guardadoTorre.day === 1 && Math.abs(guardadoTorre.player.x - 1.5) < 0.01);
+
+/* ---------- v2.3.0: Adulto multi-pantalla con tronco hueco ---------- */
+section('v2.3.0: Adulto multi-pantalla, tronco y casa al final');
+const multi = [5, 6, 11, 12, 17, 18, 23, 24];
+check('8 niveles Adulto multi-pantalla (2 pantallas; jefes de mundo 3)',
+  multi.every(n => {
+    const lv = T.buildLevel(n, 'adult');
+    return lv.screens && lv.screenCount === (n % 6 === 0 ? 3 : 2) &&
+      lv.screens.length === lv.screenCount;
+  }));
+check('Kids y Normal sin multi-pantalla; resto de Adulto de una pantalla',
+  [1, 5, 6, 12, 24].every(n => !T.buildLevel(n, 'kids').screens && !T.buildLevel(n, 'normal').screens) &&
+  [1, 2, 3, 4, 7, 8, 13, 19].every(n => !T.buildLevel(n, 'adult').screens));
+check('la casa solo está en la última pantalla y el tronco en las previas',
+  multi.every(n => {
+    const lv = T.buildLevel(n, 'adult');
+    return lv.screens.slice(0, -1).every(sc => !sc.house && !!sc.trunk) &&
+      !!lv.screens[lv.screens.length - 1].house && !lv.screens[lv.screens.length - 1].trunk;
+  }));
+check('cada pantalla previa tiene obstáculos y enemigos propios',
+  multi.every(n => T.buildLevel(n, 'adult').screens.slice(0, -1)
+    .every(sc => sc.enemies.length >= 1 && (sc.spikes.length >= 1))));
+check('describeLevel cuenta tronco y pantallas para el 3D',
+  (() => { const d = R3.describeLevel(T.buildLevel(6, 'adult'));
+    return d.tronco === 1 && d.casa === 0 && d.pantallas === 3; })());
+// Recorrido completo: tronco -> tronco -> casa, desbloqueo solo Adulto.
+storage.set('pou-progress', JSON.stringify({ version: 3,
+  unlockedByMode: { kids: 9, normal: 9, adult: 6 },
+  starsByMode: { kids: [], normal: [], adult: [] }, levelStars: [] }));
+T.loadProgress();
+T.setGameMode('adult'); T.startLevel(5); T.setRunning(true); // nivel 6, 3 pantallas
+check('nivel 6 Adulto empieza en pantalla 1 de 3 sin casa',
+  T.screenIndex === 0 && T.screenCount === 3 && !T.world.house && !!T.world.trunk);
+T.player.x = T.world.trunk.x + 30; T.player.y = T.world.trunk.y + 30; run(0.1);
+check('entrar por el tronco lleva a la pantalla 2 con obstáculos nuevos',
+  T.screenIndex === 1 && !T.world.house && !!T.world.trunk && T.player.x < 200);
+T.player.x = T.world.trunk.x + 30; T.player.y = T.world.trunk.y + 30; run(0.1);
+check('segundo tronco lleva a la última pantalla, donde está la casa',
+  T.screenIndex === 2 && !!T.world.house && !T.world.trunk);
+// Morir en la última pantalla reinicia esa pantalla, no el nivel.
+T.player.x = 300; T.player.y = 580; T.burstBalloon();
+check('reventar guarda la pantalla actual para el reintento',
+  T.pendingSpawn && T.pendingSpawn.screen === 2);
+T.startLevel(5); T.setRunning(true);
+check('el reintento vuelve a la pantalla 3, no a la 1', T.screenIndex === 2);
+const door6 = T.doorTriggerRect(T.world);
+T.player.x = door6.x; T.player.y = door6.y; run(0.2);
+check('llegar a la casa completa y desbloquea solo en Adulto',
+  T.state === 'levelComplete' && T.unlockedByMode.adult === 7 &&
+  T.unlockedByMode.kids === 9 && T.unlockedByMode.normal === 9,
+  JSON.stringify(T.unlockedByMode));
+const regreso230 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+check('tronco 3D con hojas que se mecen y bandera que ondea',
+  regreso230.includes('trunkMesh') && regreso230.includes('leaves.rotation') &&
+  regreso230.includes('flag.rotation.y'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

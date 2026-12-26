@@ -22,15 +22,33 @@ const REDUCED_MOTION = typeof window !== 'undefined' &&
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/* ---------- Casa (metros): x -9..9, z -7..7 ----------
-   Cocina NO, baño N, dormitorio NE, sala de juegos SO, sala SE. */
+/* ---------- Casa ampliada (metros) ----------
+   Casa original x -9..9, z -7..7: cocina NO, baño N,
+   dormitorio NE, sala de juegos SO, sala SE.
+   Ampliación recorrible (sin mover tareas ni popós):
+   - Estudio al norte del dormitorio: x 2..9, z -13..-7 (7×6),
+     puerta en la pared norte del dormitorio, x=4,2.
+   - Patio trasero al sur de la sala de juegos: x -9..2,
+     z 7..13 (11×6), puerta en la pared sur, x=-4,5.
+   La planta ya no es un rectángulo: es una «S». La colisión
+   usa la caja total BOUNDS + paredes con hueco de puerta +
+   dos bloqueos «void» en las esquinas que no existen
+   (NO sobre cocina/baño y SE bajo la sala). Así el círculo
+   del jugador cruza las puertas sin zona muerta entre cuartos.
+   Sin luces dinámicas extra: estudio y patio se iluminan con
+   el hemisferio/sol existentes y la linterna de noche. */
 const HOUSE = { minX: -9, maxX: 9, minZ: -7, maxZ: 7, wallH: 3.1 };
+const BOUNDS = { minX: -9, maxX: 9, minZ: -13, maxZ: 13 };
 const ROOMS = [
   { id: 'cocina', name: 'Cocina', x0: -9, x1: -3, z0: -7, z1: -1, floor: 0xd96a44, wall: 0xf2c49b },
   { id: 'bano', name: 'Baño', x0: -3, x1: 2, z0: -7, z1: -1, floor: 0x4fa8a0, wall: 0xbfe8e2 },
   { id: 'dormitorio', name: 'Dormitorio', x0: 2, x1: 9, z0: -7, z1: -1, floor: 0x7a6fc0, wall: 0xd8d2f5 },
   { id: 'juegos', name: 'Sala de juegos', x0: -9, x1: 0, z0: -1, z1: 7, floor: 0x58a868, wall: 0xcdeec2 },
   { id: 'sala', name: 'Sala', x0: 0, x1: 9, z0: -1, z1: 7, floor: 0xc98a4b, wall: 0xf5ddba },
+  // Zonas nuevas al final: en el borde compartido roomAt()
+  // devuelve el cuarto original y el BFS de puertas sigue igual.
+  { id: 'estudio', name: 'Estudio', x0: 2, x1: 9, z0: -13, z1: -7, floor: 0x9a7a5a, wall: 0xe2d4f2, sinLuz: true },
+  { id: 'patio', name: 'Patio trasero', x0: -9, x1: 2, z0: 7, z1: 13, floor: 0x57a84e, wall: 0x8a5a34, sinLuz: true, outdoor: true },
 ];
 /* Paredes interiores con huecos de puerta de 1.1 m. */
 const WALL_T = 0.18;
@@ -46,12 +64,33 @@ const WALLS = [
   // vertical juegos|sala x=0, puerta en z=3
   wallSeg(0, 0.78, WALL_T, 3.45), wallSeg(0, 5.78, WALL_T, 2.45),
 ];
+/* Paredes de la ampliación sobre las antiguas fachadas, con
+   huecos de puerta de 1,1 m (igual que las interiores).
+   El resto del perímetro lo cierran BOUNDS y los «void». */
+const BOUNDARY_WALLS = [
+  // fachada sur z=7 (juegos|sala -> patio), puerta en x=-4,5;
+  // x 2..9 lo cierra el void SE, pero el muro se dibuja entero.
+  wallSeg(-7.025, 7, 3.95, WALL_T), wallSeg(-0.975, 7, 5.95, WALL_T),
+  // fachada norte z=-7 (dormitorio -> estudio), puerta en x=4,2
+  // (entre el teléfono x≤3,45 y la cama x≥5: paso libre real).
+  wallSeg(2.825, -7, 1.65, WALL_T), wallSeg(6.875, -7, 4.25, WALL_T),
+];
+/* Esquinas inexistentes de la planta en «S» + hojas de puerta
+   abiertas pegadas a la pared (colisión fina, sin bloquear el hueco). */
+const VOID_COLLIDERS = [
+  { x: -3.5, z: -10, w: 11, d: 6, void: true }, // NO: x -9..2, z -13..-7
+  { x: 5.5, z: 10, w: 7, d: 6, void: true },    // SE: x 2..9, z 7..13
+  { x: 3.12, z: -7.22, w: 1.05, d: 0.12 },      // hoja del estudio, abierta
+  { x: -3.42, z: 6.82, w: 1.05, d: 0.12 },      // hoja del patio, abierta
+];
 const DOORS = [ // centros de hueco para navegación de Bou
   { x: -3, z: -4, a: 'cocina', b: 'bano' },
   { x: 2, z: -4, a: 'bano', b: 'dormitorio' },
   { x: -6, z: -1, a: 'cocina', b: 'juegos' },
   { x: 5.5, z: -1, a: 'dormitorio', b: 'sala' },
   { x: 0, z: 3, a: 'juegos', b: 'sala' },
+  { x: 4.2, z: -7, a: 'dormitorio', b: 'estudio' },
+  { x: -4.5, z: 7, a: 'juegos', b: 'patio' },
 ];
 const FURNITURE = [
   { id: 'fridge', x: -8.2, z: -6.2, w: 1.1, d: 0.9, h: 2.0, kind: 'fridge' },
@@ -68,8 +107,21 @@ const FURNITURE = [
   { id: 'tv', x: 4.2, z: 6.65, w: 2.2, d: 0.35, h: 1.25, kind: 'tv' },
   { id: 'shelf', x: -8.55, z: 2.2, w: 0.7, d: 2.6, h: 1.7, kind: 'shelf' },
   { id: 'rug', x: 4.2, z: 3.6, w: 3.4, d: 2.2, h: 0.03, kind: 'rug', walkable: true },
+  // Estudio (decoración con colisión; ninguna tarea vive aquí)
+  { id: 'desk', x: 5.5, z: -12.35, w: 2.3, d: 0.85, h: 0.8, kind: 'desk' },
+  { id: 'bookshelf', x: 2.5, z: -10.2, w: 0.75, d: 3.6, h: 2.05, kind: 'bookshelf' },
+  { id: 'armchair', x: 7.9, z: -8.6, w: 1.05, d: 1.05, h: 0.95, kind: 'armchair', rot: -0.6 },
+  { id: 'rugEstudio', x: 5.6, z: -10.1, w: 3.6, d: 2.4, h: 0.03, kind: 'rug', walkable: true },
+  { id: 'plantEstudio', x: 8.45, z: -12.45, w: 0.6, d: 0.6, h: 1.1, kind: 'plant' },
+  { id: 'lampEstudio', x: 3.3, z: -12.5, w: 0.45, d: 0.45, h: 1.65, kind: 'floorlamp' },
+  // Patio trasero
+  { id: 'tree', x: -7.4, z: 11.4, w: 0.8, d: 0.8, h: 3.4, kind: 'tree' },
+  { id: 'casita', x: -8.05, z: 8.35, w: 1.15, d: 1.05, h: 1.05, kind: 'casita' },
+  { id: 'picnic', x: -4.7, z: 10.9, w: 1.9, d: 1.15, h: 0.78, kind: 'picnic' },
+  { id: 'swing', x: 0.1, z: 11.7, w: 2.7, d: 0.8, h: 2.2, kind: 'swing' },
 ];
-const COLLIDERS = WALLS.concat(FURNITURE.filter(f => !f.walkable));
+const COLLIDERS = WALLS.concat(BOUNDARY_WALLS, VOID_COLLIDERS,
+  FURNITURE.filter(f => !f.walkable));
 const STATIONS = {
   fridge: { x: -8.2, z: -5.2, label: 'Refrigerador', icon: '🍔' },
   table: { x: -5.8, z: -2.4, label: 'Mesa de la cocina', icon: '🧺' },
@@ -89,6 +141,10 @@ const STATIONS = {
   battery: { x: -4.2, z: -6.0, label: 'Batería', icon: '🔋' },
   wheels: { x: -7.6, z: 5.9, label: 'Ruedas', icon: '🛞' },
   car: { x: 2.2, z: 1.6, label: 'Carrito de juguete', icon: '🚗' },
+  // Sabor de las zonas nuevas (lejos de toda tarea: nunca roban
+  // la interacción principal; el columpio distrae de noche).
+  columpio: { x: 0.1, z: 10.7, label: 'Columpio', icon: '🛝' },
+  escritorio: { x: 5.5, z: -11.3, label: 'Escritorio', icon: '📚' },
 };
 const COLLECTIBLES = [
   { id: 0, x: -3.8, z: -6.4 }, { id: 1, x: -2.5, z: -1.7 }, { id: 2, x: 8.4, z: -6.4 },
@@ -290,9 +346,12 @@ function roomAt(x, z) {
   for (const r of ROOMS) if (x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1) return r.id;
   return 'sala';
 }
-/* Colisión círculo vs AABB con deslizamiento por eje. */
+/* Colisión círculo vs AABB con deslizamiento por eje. La caja
+   total BOUNDS cierra el perímetro exterior (fachadas, cerca
+   del patio y paredes del estudio); BOUNDARY_WALLS y los
+   «void» cierran la planta en «S» dejando solo las puertas. */
 function hitsWall(x, z, r) {
-  if (x < HOUSE.minX + r || x > HOUSE.maxX - r || z < HOUSE.minZ + r || z > HOUSE.maxZ - r) return true;
+  if (x < BOUNDS.minX + r || x > BOUNDS.maxX - r || z < BOUNDS.minZ + r || z > BOUNDS.maxZ - r) return true;
   for (const c of COLLIDERS) {
     const dx = Math.max(Math.abs(x - c.x) - c.w / 2, 0);
     const dz = Math.max(Math.abs(z - c.z) - c.d / 2, 0);
@@ -303,8 +362,30 @@ function hitsWall(x, z, r) {
 function moveActor(p, dx, dz, r) {
   if (!hitsWall(p.x + dx, p.z, r)) p.x += dx;
   if (!hitsWall(p.x, p.z + dz, r)) p.z += dz;
-  p.x = clamp(p.x, HOUSE.minX + r, HOUSE.maxX - r);
-  p.z = clamp(p.z, HOUSE.minZ + r, HOUSE.maxZ - r);
+  p.x = clamp(p.x, BOUNDS.minX + r, BOUNDS.maxX - r);
+  p.z = clamp(p.z, BOUNDS.minZ + r, BOUNDS.maxZ - r);
+}
+/* Cámara primera persona sin atravesar paredes: el jugador ya
+   colisiona con radio 0,34 (la cámara va en su centro y el
+   plano cercano es 0,05), pero si algo lo dejara pegado o
+   dentro de un AABB (teletransporte, empuje), la cámara se
+   expulsa por el eje más corto con radio propio de 0,18.
+   Los «void» se saltan: son esquinas inexistentes enormes y
+   expulsar desde ahí teletransportaría la vista. */
+function resolveCamera(x, z) {
+  const r = 0.18;
+  let cx = clamp(x, BOUNDS.minX + r, BOUNDS.maxX - r);
+  let cz = clamp(z, BOUNDS.minZ + r, BOUNDS.maxZ - r);
+  for (const c of COLLIDERS) {
+    if (c.void) continue;
+    const dx = cx - c.x, dz = cz - c.z;
+    const px = c.w / 2 + r - Math.abs(dx), pz = c.d / 2 + r - Math.abs(dz);
+    if (px > 0 && pz > 0) {
+      if (px < pz) cx = c.x + (dx >= 0 ? 1 : -1) * (c.w / 2 + r);
+      else cz = c.z + (dz >= 0 ? 1 : -1) * (c.d / 2 + r);
+    }
+  }
+  return { x: cx, z: cz };
 }
 /* Ruta por puertas entre cuartos (para Bou gigante). */
 function nextWaypoint(from, to) {
@@ -361,16 +442,38 @@ function migrateSave(p) {
       for (const k of Object.keys(st.flags)) st.flags[k] = !!p.flags[k];
     }
     st.ending = typeof p.ending === 'string' ? p.ending : null;
+    // Posición exacta guardada (v2.2.0): continuar te deja donde
+    // estabas, no de vuelta en la sala.
+    if (p.player && Number.isFinite(p.player.x) && Number.isFinite(p.player.z)) {
+      st.player = { x: clamp(p.player.x, BOUNDS.minX + 0.4, BOUNDS.maxX - 0.4),
+        z: clamp(p.player.z, BOUNDS.minZ + 0.4, BOUNDS.maxZ - 0.4),
+        yaw: Number.isFinite(p.player.yaw) ? p.player.yaw : Math.PI,
+        pitch: clamp(Number(p.player.pitch) || 0, -0.9, 0.9) };
+      st._posGuardada = true;
+    }
+    for (const pet of ['bou', 'poulina', 'giant']) {
+      if (p[pet] && Number.isFinite(p[pet].x) && Number.isFinite(p[pet].z)) {
+        st[pet] = { x: p[pet].x, z: p[pet].z };
+      }
+    }
     st.jealous = clamp(Number(p.jealous) || 0, 0, 100);
     st.unlockedDay = clamp(Number.isInteger(p.unlockedDay) ? p.unlockedDay : st.day, st.day, 2);
     const bt = Number(p.bestEscapeTime);
     st.bestEscapeTime = Number.isFinite(bt) && bt > 0 ? bt : null;
   }
+  const posGuardada = st._posGuardada ? { ...st.player } : null;
+  const actoresGuardados = { bou: { ...st.bou }, poulina: { ...st.poulina }, giant: { ...st.giant } };
   st.collected = Array.isArray(p.collected)
     ? p.collected.filter(id => Number.isInteger(id) && id >= 0 && id < COLLECTIBLES.length) : [];
   st.completed = !!p.completed;
   if (st.completed) st.unlockedDay = 2;
   placeActors(st);
+  if (posGuardada) {
+    st.player = posGuardada;
+    st.bou = actoresGuardados.bou; st.poulina = actoresGuardados.poulina;
+    st.giant = actoresGuardados.giant;
+  }
+  delete st._posGuardada;
   return st;
 }
 function placeActors(st) {
@@ -390,7 +493,17 @@ function loadSave() {
   if (!p) { try { p = parseSave(localStorage.getItem(SAVE_KEY + '-bak')); } catch (e) {} }
   return migrateSave(p);
 }
+/* Causa raíz del «no se guarda / Continuar no sirve» (v2.2.0):
+   solo se guardaba al completar una tarea, sin la posición, y ni
+   al salir ni al pausar ni al cerrar la app se guardaba nada; al
+   continuar volvías al inicio del paso en la sala y parecía que
+   el progreso se había perdido. Ahora: autoguardado cada 2 s
+   jugando, al pausar, al salir, al ocultar la app y al cerrarla,
+   con día, tarea, necesidades y posición exacta. La Torre nunca
+   pisa el guardado principal. */
+let lastAutoSave = 0;
 function save() {
+  if (towerMode) return; // la Torre no toca la partida principal
   try {
     const prev = localStorage.getItem(SAVE_KEY);
     if (prev && parseSave(prev)) localStorage.setItem(SAVE_KEY + '-bak', prev);
@@ -401,6 +514,9 @@ function save() {
       collected: S.collected, completed: S.completed, ending: S.ending,
       needs: S.needs, flags: S.flags, jealous: S.jealous, started: true,
       unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime,
+      player: { ...S.player }, bou: { ...S.bou },
+      poulina: { ...S.poulina }, giant: { ...S.giant },
+      savedAt: Date.now(),
     }));
   } catch (e) {}
 }
@@ -501,6 +617,19 @@ function interactStation(id) {
   }
   if (id === 'ball' && S.day === 2) { distractGiant('ball'); return true; }
   if (id === 'bed' && S.day === 2) { distractGiant('sleep'); return true; }
+  // Zonas nuevas: sabor de día y, de noche, el columpio que
+  // chirría distrae a Bou gigante igual que la pelota.
+  if (id === 'columpio') {
+    if (S.day === 2) { distractGiant('columpio'); return true; }
+    say(S.flags.poulinaHere ? 'Poulina' : 'Bou', '¡El columpio! Empújame, empújame…');
+    toast('🛝 El columpio del patio chirría suave'); sfx('ball'); return true;
+  }
+  if (id === 'escritorio') {
+    if (S.day === 2) say('Escritorio', 'Libros de cuentos con tu nombre escrito en cada página…');
+    else if (S.flags.poulinaHere) say('Poulina', 'Aquí leo cuentos. Bou siempre se duerme en el mismo.');
+    else say('Bou', 'Este es mi estudio. No toques mis cuentos… bueno, uno sí.');
+    toast('📚 Estudio: cuentos, globo terráqueo y lámpara'); sfx('pop'); return true;
+  }
   if (!st || st.auto) return false;
   if (st.target !== id) return false;
   // Diálogos cortos de terror/reacción (sin cinemática larga)
@@ -539,6 +668,10 @@ function distractGiant(kind) {
     giantDistract = { t: 6, x: STATIONS.ball.x, z: STATIONS.ball.z, sleep: false };
     say('Bou', '¿La pelota? ¡Mi pelota!');
     toast('⚽ Bou fue por la pelota. ¡Aprovecha!');
+  } else if (kind === 'columpio') {
+    giantDistract = { t: 6, x: STATIONS.columpio.x, z: STATIONS.columpio.z, sleep: false };
+    say('Bou', '¿El columpio? ¡Ese chirrido es mío!');
+    toast('🛝 Bou fue al patio por el columpio. ¡Aprovecha!');
   } else {
     giantDistract = { t: 8, x: STATIONS.bed.x, z: STATIONS.bed.z, sleep: true };
     say('Bou', 'Tengo… sueño…');
@@ -618,6 +751,10 @@ function followPet(pet, tx, tz, speed, dt, stopDist) {
 function update(dt) {
   if (screen !== 'playing') return;
   elapsed += dt;
+  if (active && !towerMode && elapsed - lastAutoSave >= 2) {
+    lastAutoSave = elapsed;
+    save(); // autoguardado: cerrar la app no pierde el progreso
+  }
   dialogueT += dt;
   if (dialogue.length && dialogueT > 4.2) { dialogue.shift(); dialogueT = 0; }
   // Necesidades bajan despacio; las tareas las restauran.
@@ -867,7 +1004,13 @@ function showPanels() {
   const hud = $('veng3d-hud');
   if (hud) hud.classList.toggle('hidden', screen !== 'playing');
   const cont = $('veng-continue-btn');
-  if (cont) cont.disabled = !loadSave();
+  if (cont) {
+    const guardado = loadSave();
+    cont.disabled = !guardado;
+    cont.textContent = guardado
+      ? '▶ CONTINUAR · Día ' + (guardado.day + 1) + ' · Tarea ' + (guardado.step + 1)
+      : '▶ CONTINUAR';
+  }
   [1, 2, 3].forEach(n => {
     const b = $('veng-day' + n + '-btn');
     if (b) { b.disabled = (n - 1) > S.unlockedDay; b.textContent = ((n - 1) > S.unlockedDay ? '🔒 ' : '') + 'DÍA ' + n; }
@@ -909,6 +1052,7 @@ let collectMeshes = [], webGroup = null, stainGroup = null, boxMesh = null;
 let batteryMesh = null, wheelsMesh = null, noteMesh = null, ballMesh = null;
 let foodMesh = null, bubbleMeshes = [];
 let towerMeshes = [], towerLamps = null;
+let swingPivots = [], cloudGroup = null; // columpio y nubes del patio
 const matCache = {};
 const geoCache = {};
 function geo(key, make) {
@@ -955,7 +1099,7 @@ function makePou(id, scale) {
 function buildHouse() {
   scene = new THREE.Scene();
   scene.background = new THREE.Color(0x1a1426);
-  scene.fog = new THREE.Fog(0x1a1426, 14, 30);
+  scene.fog = new THREE.Fog(0x1a1426, 15, 36); // casa ampliada: patio/estudio a ~13 m
   camera = new THREE.PerspectiveCamera(72, 16 / 9, 0.05, 60);
   hemi = new THREE.HemisphereLight(0xfff2dd, 0x5a4a6a, 0.85);
   scene.add(hemi);
@@ -963,21 +1107,28 @@ function buildHouse() {
   sun.position.set(6, 9, 4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  sun.shadow.camera.left = -11; sun.shadow.camera.right = 11;
-  sun.shadow.camera.top = 9; sun.shadow.camera.bottom = -9;
+  sun.shadow.camera.left = -12; sun.shadow.camera.right = 12;
+  sun.shadow.camera.top = 15; sun.shadow.camera.bottom = -15;
   scene.add(sun);
-  roomLights = ROOMS.map(r => {
+  // Sin luces dinámicas extra: estudio y patio (sinLuz) usan
+  // hemisferio/sol de día y la linterna de noche.
+  roomLights = ROOMS.filter(r => !r.sinLuz).map(r => {
     const l = new THREE.PointLight(0xffd9a0, 0.55, 9, 1.6);
     l.position.set((r.x0 + r.x1) / 2, 2.7, (r.z0 + r.z1) / 2);
     scene.add(l); return l;
   });
   flashlight = new THREE.SpotLight(0xfff3cc, 0, 16, 0.62, 0.45, 1.1);
   scene.add(flashlight); scene.add(flashlight.target);
-  /* Suelos por cuarto con variación de material (baldosas). */
+  /* Terreno exterior: el patio y las ventanas ya no miran al vacío. */
+  const ground = box(72, 0.1, 72, 0x2e5a34, 0, -0.14, 0);
+  ground.castShadow = false;
+  /* Suelos por cuarto con variación de material (baldosas;
+     el patio es césped, sin baldosas). */
   for (const r of ROOMS) {
     const w = r.x1 - r.x0, d = r.z1 - r.z0;
     const floor = box(w, 0.08, d, r.floor, (r.x0 + r.x1) / 2, -0.04, (r.z0 + r.z1) / 2);
     floor.castShadow = false;
+    if (r.outdoor) continue;
     const tileMat = mat(new THREE.Color(r.floor).multiplyScalar(0.82).getHex());
     const tileXf = [];
     for (let x = r.x0 + 1; x < r.x1; x += 1) tileXf.push([x, (r.z0 + r.z1) / 2, 0.03, d]);
@@ -991,19 +1142,51 @@ function buildHouse() {
     tiles.receiveShadow = true;
     scene.add(tiles);
   }
-  box(18.6, 0.1, 14.6, 0xf7ead2, 0, HOUSE.wallH + 0.05, 0).castShadow = false; // techo
-  /* Paredes exteriores e interiores con zócalo. */
+  box(18.6, 0.1, 14.6, 0xf7ead2, 0, HOUSE.wallH + 0.05, 0).castShadow = false; // techo casa
+  box(7.6, 0.1, 6.6, 0xf7ead2, 5.5, HOUSE.wallH + 0.05, -10).castShadow = false; // techo estudio
+  /* Paredes exteriores por tramos, con huecos reales de puerta
+     al estudio (x=4,2 en z=-7) y al patio (x=-4,5 en z=7).
+     Los tramos coinciden con BOUNDARY_WALLS/void de colisión. */
   const wallColor = 0xf2dfc4;
-  box(18.4, HOUSE.wallH, 0.24, wallColor, 0, HOUSE.wallH / 2, -7.12);
-  box(18.4, HOUSE.wallH, 0.24, wallColor, 0, HOUSE.wallH / 2, 7.12);
-  box(0.24, HOUSE.wallH, 14.4, wallColor, -9.12, HOUSE.wallH / 2, 0);
-  box(0.24, HOUSE.wallH, 14.4, wallColor, 9.12, HOUSE.wallH / 2, 0);
+  const extWall = (w, d, x, z) => box(w, HOUSE.wallH, d, wallColor, x, HOUSE.wallH / 2, z);
+  extWall(11.4, 0.24, -3.5, -7.12);          // norte cocina/baño x -9,2..2,2
+  extWall(1.65, 0.24, 2.825, -7.12);         // norte dormitorio, oeste de la puerta
+  extWall(4.45, 0.24, 6.975, -7.12);         // norte dormitorio, este de la puerta
+  extWall(7.4, 0.24, 5.5, -13.12);           // norte del estudio
+  extWall(0.24, 6.24, 1.88, -10);            // oeste del estudio (x=2)
+  extWall(0.24, 20.4, 9.12, -3);             // este continuo: estudio+dormitorio+sala
+  extWall(0.24, 14.4, -9.12, 0);             // oeste de la casa (el patio lleva cerca)
+  extWall(3.95, 0.24, -7.025, 7.12);         // sur juegos, oeste de la puerta al patio
+  extWall(5.95, 0.24, -0.975, 7.12);         // sur juegos, este de la puerta
+  extWall(7.2, 0.24, 5.6, 7.12);             // sur de la sala x 2..9,2
+  /* Marcos, dinteles y hojas abiertas de las puertas nuevas.
+     La hoja queda pegada a la pared (colisión fina en
+     VOID_COLLIDERS) y el hueco libre sigue siendo de 1,1 m. */
+  const doorFrame = (x, z, panelX, panelZ, panelColor) => {
+    box(0.12, 2.3, 0.3, 0x8a5a34, x - 0.61, 1.15, z);
+    box(0.12, 2.3, 0.3, 0x8a5a34, x + 0.61, 1.15, z);
+    box(1.34, 0.16, 0.3, 0x8a5a34, x, 2.38, z);
+    box(1.05, 2.2, 0.06, panelColor, panelX, 1.1, panelZ); // hoja abierta
+    sph(0.055, 0xffd93b, panelX + (panelX < x ? 0.42 : -0.42), 1.05, panelZ + (panelZ < z ? -0.07 : 0.07));
+    const step = box(1.3, 0.07, 0.55, 0xb8a88e, x, 0.035, z); // umbral
+    step.castShadow = false;
+  };
+  doorFrame(4.2, -7, 3.12, -7.22, 0x7a4a9e);   // estudio: hoja morada dentro
+  doorFrame(-4.5, 7, -3.42, 6.82, 0x5a8a4a);   // patio: hoja verde en juegos
+  /* Farolillo del porche junto a la puerta del patio (emisivo,
+     sin luz dinámica) para orientarse de noche. */
+  const porch = sph(0.11, 0xffe9a0, -3.55, 2.55, 7.3);
+  porch.material = new THREE.MeshStandardMaterial({ color: 0xffe9a0, emissive: 0xffc95e, emissiveIntensity: 0.95 });
+  porch.castShadow = false;
+  box(0.07, 0.07, 0.34, 0x333333, -3.55, 2.68, 7.16);
   for (const w of WALLS) {
     box(w.w, HOUSE.wallH, w.d, 0xeed9ba, w.x, HOUSE.wallH / 2, w.z);
     box(w.w + 0.05, 0.22, w.d + 0.05, 0x8a5a34, w.x, 0.11, w.z);
   }
   /* Ventanas con luz (sol de día, luna de noche por material). */
-  for (const [x, z, ry] of [[-6, -6.98, 0], [5.5, -6.98, 0], [-4.5, 6.98, Math.PI], [4.2, 6.98, Math.PI]]) {
+  // La ventana sur de juegos se corre (ahí va la puerta al patio)
+  // y la del dormitorio pasa a la pared norte del estudio.
+  for (const [x, z, ry] of [[-6, -6.98, 0], [5.5, -12.98, 0], [-7.2, 6.98, Math.PI], [4.2, 6.98, Math.PI]]) {
     const win = box(1.7, 1.25, 0.06, 0xbfe6ff, x, 1.85, z);
     win.material = new THREE.MeshStandardMaterial({ color: 0xbfe6ff, emissive: 0x9fd4ff, emissiveIntensity: 0.75, roughness: 0.3 });
     box(1.84, 0.09, 0.1, 0xffffff, x, 2.5, z);
@@ -1012,6 +1195,7 @@ function buildHouse() {
     win.rotation.y = ry;
   }
   buildFurniture();
+  buildExpansionDecor();
   /* Telarañas y manchas de corrupción (día 3 / día 2). */
   webGroup = new THREE.Group(); stainGroup = new THREE.Group();
   const stainMat = new THREE.MeshBasicMaterial({ color: 0x2e2118, transparent: true, opacity: 0.4 });
@@ -1104,7 +1288,7 @@ function buildHouse() {
     towerMeshes.push(m);
   }
   towerLamps = new THREE.Group();
-  for (const [lx, lz] of [[-8.6, -6.6], [8.6, -6.6], [-8.6, 6.6], [8.6, 6.6], [0, -0.6]]) {
+  for (const [lx, lz] of [[-8.6, -6.6], [8.6, -6.6], [-8.6, 6.6], [8.6, 6.6], [0, -0.6], [5.5, -12.6], [-4.5, 12.6]]) {
     const lamp = sph(0.14, 0x39ff88, lx, 2.75, lz, towerLamps);
     lamp.material = new THREE.MeshBasicMaterial({ color: 0x39ff88 });
     lamp.castShadow = false;
@@ -1152,6 +1336,7 @@ function buildFurniture() {
   for (const f of FURNITURE) {
     const g = new THREE.Group();
     g.position.set(f.x, 0, f.z);
+    if (f.rot) g.rotation.y = f.rot; // colisión AABB aproximada (piezas casi cuadradas)
     scene.add(g);
     if (f.kind === 'fridge') {
       box(f.w, f.h, f.d, 0xe8eef2, 0, f.h / 2, 0, g);
@@ -1226,9 +1411,119 @@ function buildFurniture() {
       box(f.w, f.h, f.d, 0x9a6a42, 0, f.h / 2, 0, g);
       const toyColors = [0xe63b3b, 0x3b7de6, 0xffd93b, 0x2e9e4f, 0xf26aa0];
       toyColors.forEach((c, i) => box(0.42, 0.42, 0.42, c, 0.12, 0.35 + (i % 3) * 0.52, -0.9 + Math.floor(i / 3) * 0.9 + (i % 2) * 0.3, g));
+    } else if (f.kind === 'desk') {
+      box(f.w, 0.08, f.d, 0x8a5a34, 0, f.h, 0, g);
+      for (const sx of [-1, 1]) box(0.12, f.h, f.d - 0.1, 0x7a4a26, sx * (f.w / 2 - 0.12), f.h / 2, 0, g);
+      box(0.55, 0.09, 0.4, 0x3b7de6, -0.72, f.h + 0.09, 0, g); // cuentos
+      box(0.48, 0.08, 0.36, 0xe63b3b, -0.7, f.h + 0.17, 0.02, g);
+      sph(0.24, 0x4fa8d8, 0.78, f.h + 0.36, -0.05, g); // globo terráqueo
+      sph(0.1, 0x58a868, 0.68, f.h + 0.44, 0.12, g).scale.z = 0.5;
+      cyl(0.05, 0.14, 0.16, 0x5a3418, 0.78, f.h + 0.1, -0.05, g, 10);
+      cyl(0.03, 0.03, 0.42, 0x333840, 0.18, f.h + 0.24, -0.22, g, 8); // lámpara emisiva
+      const shade = cyl(0.1, 0.17, 0.18, 0xffd93b, 0.18, f.h + 0.5, -0.22, g, 12);
+      shade.material = new THREE.MeshStandardMaterial({ color: 0xffd93b, emissive: 0xffb84d, emissiveIntensity: 0.7 });
+      box(0.52, 0.07, 0.48, 0x6a4a9e, 0, 0.46, 0.62, g); // silla recogida
+      box(0.52, 0.55, 0.07, 0x6a4a9e, 0, 0.78, 0.84, g);
+    } else if (f.kind === 'bookshelf') {
+      box(0.08, f.h, f.d, 0x7a4a26, -f.w / 2 + 0.04, f.h / 2, 0, g); // fondo contra la pared
+      for (const sz of [-1, 1]) box(f.w, f.h, 0.08, 0x8a5a34, 0, f.h / 2, sz * (f.d / 2 - 0.04), g);
+      box(f.w, 0.08, f.d, 0x8a5a34, 0, f.h - 0.04, 0, g);
+      for (let s = 0; s < 3; s++) box(f.w - 0.08, 0.06, f.d - 0.1, 0x9a6a42, 0.03, 0.28 + s * 0.58, 0, g);
+      // Libros: una sola InstancedMesh con color por instancia.
+      const bookColors = [0xe63b3b, 0x3b7de6, 0xffd93b, 0x2e9e4f, 0xf26aa0, 0x7a4a9e];
+      const perShelf = 16, books = new THREE.InstancedMesh(
+        geo('unitBox', () => new THREE.BoxGeometry(1, 1, 1)),
+        new THREE.MeshStandardMaterial({ roughness: 0.85 }), perShelf * 3);
+      const bm4 = new THREE.Matrix4(), bq = new THREE.Quaternion(), bc = new THREE.Color();
+      let bi = 0;
+      for (let s = 0; s < 3; s++) for (let i = 0; i < perShelf; i++) {
+        const bh = 0.36 + ((i * 7 + s * 3) % 5) * 0.045;
+        bm4.compose(new THREE.Vector3(0.08, 0.31 + s * 0.58 + bh / 2, -f.d / 2 + 0.28 + i * 0.2),
+          bq, new THREE.Vector3(0.42, bh, 0.15));
+        books.setMatrixAt(bi, bm4);
+        books.setColorAt(bi, bc.setHex(bookColors[(i + s * 2) % bookColors.length]));
+        bi++;
+      }
+      books.castShadow = true; books.receiveShadow = true;
+      g.add(books);
+    } else if (f.kind === 'armchair') {
+      box(f.w, 0.5, f.d, 0x4a7a8e, 0, 0.38, 0, g);
+      box(f.w, 0.85, 0.26, 0x3e6a7e, 0, 0.82, f.d / 2 - 0.13, g);
+      for (const sx of [-1, 1]) box(0.24, 0.62, f.d, 0x3e6a7e, sx * (f.w / 2 - 0.12), 0.58, 0, g);
+      box(0.55, 0.16, 0.5, 0xffd93b, 0.05, 0.68, 0.12, g); // cojín
+    } else if (f.kind === 'plant') {
+      cyl(0.26, 0.19, 0.45, 0xb05a3a, 0, 0.22, 0, g, 14);
+      for (let i = 0; i < 5; i++) {
+        const leaf = sph(0.3, 0x2e8a4a, Math.cos(i * 1.7) * 0.2, 0.78 + (i % 3) * 0.18, Math.sin(i * 1.7) * 0.2, g);
+        leaf.scale.set(0.45, 1.3, 0.45); leaf.rotation.z = Math.cos(i * 1.7) * 0.55;
+      }
+    } else if (f.kind === 'floorlamp') {
+      cyl(0.2, 0.24, 0.06, 0x333840, 0, 0.03, 0, g, 14);
+      cyl(0.03, 0.03, 1.45, 0x333840, 0, 0.78, 0, g, 8);
+      const shade = cyl(0.17, 0.26, 0.34, 0xfff0d0, 0, 1.58, 0, g, 14);
+      shade.material = new THREE.MeshStandardMaterial({ color: 0xfff0d0, emissive: 0xffd9a0, emissiveIntensity: 0.8 });
+    } else if (f.kind === 'tree') {
+      cyl(0.22, 0.34, 1.9, 0x7a4a26, 0, 0.95, 0, g, 12);
+      const branch = cyl(0.07, 0.11, 1.1, 0x7a4a26, 0.42, 2.05, 0, g, 8);
+      branch.rotation.z = -0.8;
+      // Copa: esferas instanciadas (1 llamada) con escala variada.
+      const canopy = new THREE.InstancedMesh(
+        geo('s1', () => new THREE.SphereGeometry(1, 16, 12)), mat(0x2e8a4a, 0.8), 5);
+      const cm4 = new THREE.Matrix4(), cq = new THREE.Quaternion();
+      [[0, 2.85, 0, 1.25], [-0.85, 2.45, 0.3, 0.85], [0.85, 2.5, -0.25, 0.9],
+       [0.25, 2.4, 0.75, 0.75], [-0.3, 3.35, -0.4, 0.8]].forEach((p, i) => {
+        cm4.compose(new THREE.Vector3(p[0], p[1], p[2]), cq, new THREE.Vector3(p[3], p[3] * 0.85, p[3]));
+        canopy.setMatrixAt(i, cm4);
+      });
+      canopy.castShadow = true; canopy.receiveShadow = true;
+      g.add(canopy);
+      box(0.34, 0.4, 0.34, 0xe6a23b, 0.48, 1.55, 0.28, g); // casita de pájaros
+      const roofB = box(0.44, 0.07, 0.44, 0xc22e2e, 0.48, 1.8, 0.28, g);
+      roofB.rotation.z = 0.0;
+      cyl(0.07, 0.07, 0.04, 0x3a2418, 0.48, 1.58, 0.47, g, 10).rotation.x = Math.PI / 2;
+    } else if (f.kind === 'casita') {
+      box(f.w, 0.72, f.d, 0xd9a05a, 0, 0.36, 0, g);
+      for (const sx of [-1, 1]) {
+        const roof = box(0.78, 0.08, f.d + 0.24, 0xc22e2e, sx * 0.3, 0.92, 0, g);
+        roof.rotation.z = -sx * 0.62;
+      }
+      const hole = cyl(0.27, 0.27, 0.06, 0x3a2418, 0, 0.38, f.d / 2 + 0.01, g, 16);
+      hole.rotation.x = Math.PI / 2;
+      sph(0.11, 0xffffff, 0.38, 0.11, f.d / 2 + 0.28, g); // huesito de Bou
+    } else if (f.kind === 'picnic') {
+      box(f.w, 0.09, 0.95, 0xb07a3e, 0, f.h, 0, g);
+      for (const sz of [-1, 1]) {
+        box(f.w - 0.15, 0.07, 0.3, 0x9a6a42, 0, 0.45, sz * 0.72, g); // bancas
+        for (const sx of [-1, 1]) {
+          const leg = box(0.09, 0.85, 0.09, 0x8a5a2a, sx * 0.72, 0.4, sz * 0.42, g);
+          leg.rotation.x = sz * 0.42;
+        }
+      }
+      cyl(0.035, 0.035, 1.7, 0xe8eef2, 0, 1.35, 0, g, 8); // sombrilla
+      const umbrella = cyl(0.06, 1.25, 0.42, 0xf26aa0, 0, 2.15, 0, g, 10);
+      umbrella.castShadow = true;
+      sph(0.15, 0xe63b3b, -0.5, f.h + 0.16, 0.1, g); // sandía de picnic
+    } else if (f.kind === 'swing') {
+      // Marco en A + barra; cada columpio cuelga de un pivote que
+      // se balancea en syncScene (sin colisión propia: manda el AABB).
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+        const post = cyl(0.05, 0.05, 2.35, 0x3b7de6, sx * 1.28, 1.05, sz * 0.34, g, 10);
+        post.rotation.x = sz * 0.3;
+      }
+      const bar = cyl(0.05, 0.05, 2.85, 0x2e5aa8, 0, 2.18, 0, g, 10);
+      bar.rotation.z = Math.PI / 2;
+      swingPivots = [];
+      for (const sx of [-0.62, 0.62]) {
+        const pivot = new THREE.Group();
+        pivot.position.set(sx, 2.18, 0);
+        g.add(pivot);
+        for (const cx of [-0.24, 0.24]) cyl(0.016, 0.016, 1.55, 0x9aa5ad, cx, -0.78, 0, pivot, 6);
+        box(0.62, 0.07, 0.34, sx < 0 ? 0xe63b3b : 0xffd93b, 0, -1.58, 0, pivot);
+        swingPivots.push(pivot);
+      }
     } else if (f.kind === 'rug') {
-      const rug = cyl(1, 1, 0.03, 0x9e4a6e, 0, 0.02, 0, g, 26);
-      rug.scale.set(1.7, 1, 1.1); rug.castShadow = false;
+      const rug = cyl(1, 1, 0.03, f.id === 'rugEstudio' ? 0x5a7de6 : 0x9e4a6e, 0, 0.02, 0, g, 26);
+      rug.scale.set(f.w / 2, 1, f.d / 2); rug.castShadow = false;
     }
   }
   /* Puerta de salida este con letrero y luz bajo la puerta. */
@@ -1247,6 +1542,115 @@ function buildFurniture() {
     leaf.scale.set(0.45, 1.25, 0.45); leaf.rotation.z = Math.cos(i) * 0.55;
   }
 }
+/* Decoración de la ampliación, ligera para móvil: casi todo va
+   en InstancedMesh (cerca, camino, flores, hierba, setos,
+   nubes, árboles lejanos, guirnalda) con materiales cacheados
+   y sin luces dinámicas extra. Sin colisión propia: manda el
+   perímetro (BOUNDS/void) y los AABB de FURNITURE. */
+function buildExpansionDecor() {
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
+    e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(),
+    col = new THREE.Color();
+  const instanced = (geoKey, makeGeo, material, list, colors, parent) => {
+    const mesh = new THREE.InstancedMesh(geo(geoKey, makeGeo), material, list.length);
+    list.forEach((t, i) => {
+      e.set(0, t[6] || 0, 0); q.setFromEuler(e);
+      m4.compose(v.set(t[0], t[1], t[2]), q, sc.set(t[3], t[4], t[5]));
+      mesh.setMatrixAt(i, m4);
+      if (colors) mesh.setColorAt(i, col.setHex(colors[i % colors.length]));
+    });
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    (parent || scene).add(mesh);
+    return mesh;
+  };
+  const rnd = i => { const n = Math.sin(i * 127.1 + 311.7) * 43758.5453; return n - Math.floor(n); };
+  const unitBox = () => new THREE.BoxGeometry(1, 1, 1);
+  const unitSph = () => new THREE.SphereGeometry(1, 14, 10);
+  /* Cerca de madera del patio (sur, este y oeste; el norte es la casa). */
+  const pickets = [];
+  for (let x = -8.82; x <= 1.86; x += 0.37) pickets.push([x, 0.57, 12.95, 0.17, 1.15, 0.05]);
+  for (let z = 7.35; z <= 12.9; z += 0.37) {
+    pickets.push([1.95, 0.57, z, 0.17, 1.15, 0.05, Math.PI / 2]);
+    pickets.push([-8.95, 0.57, z, 0.17, 1.15, 0.05, Math.PI / 2]);
+  }
+  instanced('unitBox', unitBox, mat(0xc9a06a), pickets);
+  for (const y of [0.32, 0.88]) {
+    box(11, 0.09, 0.05, 0xa87f4e, -3.5, y, 12.9);
+    box(0.05, 0.09, 6, 0xa87f4e, 1.9, y, 10);
+    box(0.05, 0.09, 6, 0xa87f4e, -8.9, y, 10);
+  }
+  for (const [px, pz] of [[-8.95, 12.95], [1.95, 12.95], [1.95, 7.2], [-8.95, 7.2]]) {
+    box(0.2, 1.35, 0.2, 0x8a5a34, px, 0.67, pz);
+    sph(0.13, 0x8a5a34, px, 1.42, pz);
+  }
+  /* Camino de piedras: puerta -> mesa de picnic -> columpio. */
+  instanced('unitCyl', () => new THREE.CylinderGeometry(1, 1, 1, 12), mat(0xb8a88e, 0.95),
+    [[-4.5, 7.75], [-4.62, 8.65], [-4.42, 9.55], [-3.55, 10.05], [-2.55, 10.35], [-1.5, 10.55], [-0.55, 10.62]]
+      .map(p => [p[0], 0.03, p[1], 0.44, 0.06, 0.36]));
+  /* Flores junto a la cerca y matas de hierba por el césped. */
+  const foliage = [], flowers = [];
+  for (let i = 0; i < 34; i++) {
+    const alongSouth = i < 22;
+    const fx = alongSouth ? -8.5 + i * 0.47 : 1.58;
+    const fz = alongSouth ? 12.55 : 7.7 + (i - 22) * 0.42;
+    foliage.push([fx, 0.17, fz, 0.24, 0.19, 0.24]);
+    flowers.push([fx + (rnd(i) - 0.5) * 0.2, 0.36, fz + (rnd(i + 50) - 0.5) * 0.2, 0.09, 0.09, 0.09]);
+  }
+  instanced('s1low', unitSph, mat(0x2e7a3e, 0.85), foliage);
+  instanced('s1low', unitSph, new THREE.MeshStandardMaterial({ roughness: 0.7 }), flowers,
+    [0xf26aa0, 0xffd93b, 0xe63b3b, 0xffffff, 0x9a7de6]);
+  const tufts = [];
+  for (let i = 0; i < 90 && tufts.length < 64; i++) {
+    const tx = -8.7 + rnd(i + 100) * 10.4, tz = 7.35 + rnd(i + 200) * 5.3;
+    if (Math.abs(tx + 4.5) < 0.75 && tz < 10.2) continue; // no sobre el camino
+    if (FURNITURE.some(f => f.z > 7 && Math.abs(tx - f.x) < f.w / 2 + 0.25 && Math.abs(tz - f.z) < f.d / 2 + 0.25)) continue;
+    tufts.push([tx, 0.13, tz, 0.11, 0.27, 0.11, rnd(i) * 3]);
+  }
+  instanced('unitCone', () => new THREE.ConeGeometry(1, 1, 7), mat(0x3f9e4d, 0.9), tufts);
+  /* Setos redondos en las esquinas del patio. */
+  instanced('s1low', unitSph, mat(0x2e7a3e, 0.85),
+    [[-8.5, 0.42, 12.45, 0.52, 0.45, 0.52], [-6.1, 0.38, 12.55, 0.46, 0.4, 0.46],
+     [1.55, 0.42, 8.35, 0.5, 0.45, 0.5], [1.55, 0.38, 9.85, 0.44, 0.4, 0.44]]);
+  /* Guirnalda de foquitos casa -> árbol (emisiva falsa, sin luz). */
+  const bulbs = [];
+  for (let i = 0; i <= 11; i++) {
+    const t = i / 11;
+    bulbs.push([-3.55 + (-7.3 + 3.55) * t, 2.62 - Math.sin(t * Math.PI) * 0.42, 7.3 + (11.2 - 7.3) * t,
+      0.055, 0.07, 0.055]);
+  }
+  const bulbMesh = instanced('s1low', unitSph,
+    new THREE.MeshBasicMaterial({ color: 0xffd98a }), bulbs);
+  bulbMesh.castShadow = false;
+  /* Árboles lejanos tras la cerca y al norte del estudio. */
+  const farTrunks = [], farCanopy = [];
+  [[-11, 15.5], [-5, 16.5], [1.5, 15.8], [5.5, 14.5], [-12.5, 9], [4, -16], [9.5, -15.5], [-2, -15.8]]
+    .forEach((p, i) => {
+      const h = 2.6 + rnd(i + 7) * 1.4;
+      farTrunks.push([p[0], h / 2, p[1], 0.22, h, 0.22]);
+      farCanopy.push([p[0], h + 1.1, p[1], 1.5 + rnd(i) * 0.7, 1.3, 1.5]);
+    });
+  instanced('unitCyl', () => new THREE.CylinderGeometry(1, 1, 1, 8), mat(0x5a3d22), farTrunks);
+  instanced('s1low', unitSph, mat(0x27543a, 0.9), farCanopy);
+  /* Nubes planas sobre el patio (se mueven en syncScene). */
+  cloudGroup = new THREE.Group();
+  const cloudParts = [];
+  [[-6, 8.2, 11], [0.5, 9, 14], [-11, 8.6, 4], [6, 8.8, -12]].forEach(c => {
+    cloudParts.push([c[0], c[1], c[2], 1.7, 0.42, 1.0]);
+    cloudParts.push([c[0] + 1.15, c[1] - 0.08, c[2] + 0.2, 1.15, 0.36, 0.85]);
+    cloudParts.push([c[0] - 1.1, c[1] - 0.1, c[2] - 0.15, 1.05, 0.34, 0.8]);
+  });
+  const clouds = instanced('s1low', unitSph,
+    new THREE.MeshStandardMaterial({ color: 0xf4f7ff, roughness: 1, transparent: true, opacity: 0.88 }),
+    cloudParts, null, cloudGroup);
+  clouds.castShadow = false; clouds.receiveShadow = false;
+  scene.add(cloudGroup);
+  /* Cuadro en el estudio: la familia Pou pintada a mano. */
+  box(1.5, 1.05, 0.07, 0x8a5a34, 7.55, 1.95, -12.94);
+  box(1.32, 0.88, 0.05, 0xbfe6ff, 7.55, 1.95, -12.9);
+  sph(0.2, 0xd98e52, 7.3, 1.88, -12.86).scale.z = 0.35;  // Bou pintado
+  sph(0.17, 0xf0a4c0, 7.78, 1.86, -12.86).scale.z = 0.35; // Poulina pintada
+  sph(0.13, 0xffd93b, 7.55, 2.24, -12.86).scale.z = 0.35; // sol
+}
 /* Animación viva compartida: respiración, parpadeo, mirada,
    brazos/pies en contramarcha, araña y reacciones. */
 function animatePou(mesh, x, z, opts) {
@@ -1254,16 +1658,25 @@ function animatePou(mesh, x, z, opts) {
   const hop = opts.hop && !REDUCED_MOTION ? Math.abs(Math.sin(elapsed * 7 + (opts.phase || 0))) * 0.14 : 0;
   mesh.position.set(x, hop, z);
   mesh.scale.setScalar((opts.scale || mesh.userData.baseScale || 1) * 0.5);
+  // Opts reales de Personajes3D.animar: lookX/lookY (mirada),
+  // mouthOpen/armsUp/squash (reacciones). No existen opts
+  // «reaccion»/«look» en la fábrica; se usan los de verdad:
+  // masticar abre la boca y alza los brazos, frotar en la tina
+  // aplasta a Bou, y la mirada es fija si asusta o vaga si no
+  // (el mesh ya rota hacia el jugador: lookX es local).
+  const chewing = chew.t > 0 && opts.petId && chew.pet === opts.petId;
+  const scrubbed = !!scrub && opts.petId === 'bou';
   window.Personajes3D.animar(mesh, elapsed, {
     walk: opts.hop ? 1 : 0,
     phase: opts.phase || 0,
     reducedMotion: REDUCED_MOTION,
     scary: !!opts.scary,
     spider: !!opts.spider,
-    armsUp: !!opts.armsUp,
-    mouthOpen: !!opts.scary,
-    lookX: clamp((S.player.x - x) * 0.02, -0.06, 0.06),
-    lookY: 0.02,
+    armsUp: !!opts.armsUp || chewing,
+    mouthOpen: !!opts.scary || chewing,
+    squash: scrubbed && !REDUCED_MOTION ? Math.sin(elapsed * 11) * 0.05 : 0,
+    lookX: opts.scary || REDUCED_MOTION ? 0 : Math.sin(elapsed * 0.7 + (opts.phase || 0)) * 0.025,
+    lookY: S.day === 2 && !towerMode ? -0.01 : 0.035,
   });
   mesh.rotation.y = Math.atan2(S.player.x - x, S.player.z - z);
 }
@@ -1274,7 +1687,7 @@ function syncScene() {
   hemi.intensity = (warm ? 0.62 : tense ? 0.42 * flicker : 0.13);
   sun.intensity = warm ? 0.72 : tense ? 0.38 * flicker : 0.05;
   sun.color.setHex(day === 2 ? 0x8fb4ff : 0xffe8bb);
-  scene.background.setHex(day === 2 ? 0x070a18 : tense ? 0x241a2e : 0x2a3550);
+  scene.background.setHex(day === 2 ? 0x070a18 : tense ? 0x4a4460 : 0x8fc3e8);
   scene.fog.color.copy(scene.background);
   roomLights.forEach((l, i) => {
     l.intensity = day === 2 ? 0.06 : (tense ? 0.32 * (i % 2 ? flicker : 1) : 0.42);
@@ -1315,15 +1728,20 @@ function syncScene() {
   }
   const jealousScary = day === 1 && S.jealous >= 55;
   animatePou(bouMesh, day === 2 ? S.giant.x : S.bou.x, day === 2 ? S.giant.z : S.bou.z, {
-    hop: day < 2, phase: 0, scary: day === 2 || jealousScary,
+    hop: day < 2, phase: 0, scary: day === 2 || jealousScary, petId: 'bou',
     spider: day === 2 && !S.flags.poulinaSpider,
     scale: day === 2 ? 2.35 : 1 + S.jealous / 420,
   });
   poulinaMesh.visible = !towerMode && (S.flags.poulinaHere || day >= 1);
   animatePou(poulinaMesh, S.poulina.x, S.poulina.z, {
-    hop: day < 2, phase: 1.7, scary: S.flags.poulinaSpider,
+    hop: day < 2, phase: 1.7, scary: S.flags.poulinaSpider, petId: 'poulina',
     spider: S.flags.poulinaSpider, scale: S.flags.poulinaSpider ? 2.1 : 0.82,
   });
+  /* Patio vivo: columpios balanceándose y nubes a la deriva. */
+  swingPivots.forEach((pivot, i) => {
+    pivot.rotation.x = REDUCED_MOTION ? 0 : Math.sin(elapsed * 1.55 + i * 2.1) * 0.17;
+  });
+  if (cloudGroup) cloudGroup.position.x = REDUCED_MOTION ? 0 : Math.sin(elapsed * 0.045) * 2.2;
   if (foodMesh) {
     foodMesh.visible = !!foodThrow;
     if (foodThrow) {
@@ -1355,7 +1773,8 @@ function syncScene() {
   /* Cámara primera persona con balanceo y altura según estado. */
   const eye = crouching ? 0.95 : (towerMode ? 1.55 : (day === 2 ? (S.flags.hasCar ? 1.28 : 0.72) : 1.55));
   const bob = REDUCED_MOTION ? 0 : Math.sin(bobT * 2) * 0.035;
-  camera.position.set(S.player.x, eye + bob, S.player.z);
+  const camPos = resolveCamera(S.player.x, S.player.z); // sin atravesar paredes
+  camera.position.set(camPos.x, eye + bob, camPos.z);
   camera.rotation.order = 'YXZ';
   camera.rotation.y = S.player.yaw;
   camera.rotation.x = S.player.pitch;
@@ -1517,8 +1936,10 @@ function disposeScene() {
   flashlight = hemi = sun = null; roomLights = []; collectMeshes = [];
   webGroup = stainGroup = boxMesh = batteryMesh = wheelsMesh = noteMesh = ballMesh = null;
   foodMesh = null; bubbleMeshes = []; towerMeshes = []; towerLamps = null;
+  swingPivots = []; cloudGroup = null;
 }
 function exitToSelector() {
+  save(); // salir nunca pierde el progreso
   active = false;
   window.__VENG3D_ACTIVE = false;
   if (raf) cancelAnimationFrame(raf);
@@ -1648,7 +2069,7 @@ function setupInput() {
   bind('veng-continue-btn', () => { audio(); continueGame(); ambient(); });
   bind('veng-menu-exit-btn', exitToSelector);
   bind('veng-2d-btn', play2D);
-  bind('veng-pause-btn', () => { if (screen === 'playing') { screen = 'paused'; showPanels(); } });
+  bind('veng-pause-btn', () => { if (screen === 'playing') { screen = 'paused'; save(); showPanels(); } });
   bind('veng-resume-btn', () => { screen = 'playing'; showPanels(); });
   bind('veng-restart-btn', restartDay);
   bind('veng-pause-exit-btn', exitToSelector);
@@ -1691,8 +2112,13 @@ function setupInput() {
   });
   window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && active && screen === 'playing') { screen = 'paused'; showPanels(); }
+    if (document.hidden && active) {
+      save(); // cerrar/minimizar la app no pierde el progreso
+      if (screen === 'playing') { screen = 'paused'; showPanels(); }
+    }
   });
+  window.addEventListener('pagehide', () => { if (active) save(); });
+  window.addEventListener('beforeunload', () => { if (active) save(); });
 }
 setupInput();
 /* Solo toma el control si Three.js cargó; si no, queda la versión 2D. */
@@ -1714,7 +2140,7 @@ function diagnostics() {
 window.VENGANZA3D_TEST = {
   diagnostics,
   start, newGame, continueGame, interact, interactStation, closeNote, startDay, disposeScene, fmtTime, startTower, shootTower, spawnTowerWave,
-  retryEscape, restartDay, update, loadSave, migrateSave, hitsWall, moveActor,
+  retryEscape, restartDay, update, loadSave, migrateSave, hitsWall, moveActor, save, exitToSelector,
   nextWaypoint, nearestInteract, distractGiant, finishEnding, secretReady,
   get state() {
     return { active, screen, day: S.day, step: S.step, carry: S.carry,
@@ -1746,5 +2172,6 @@ window.VENGANZA3D_TEST = {
   TOWER_WAVES,
   say, clearDialogue() { dialogue = []; dialogueT = 0; },
   DAYS, STATIONS, COLLECTIBLES,
+  ROOMS, DOORS, BOUNDS, roomAt, resolveCamera,
 };
 })();

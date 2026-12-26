@@ -47,6 +47,8 @@
       boton: world.button ? 1 : 0,
       compuerta: world.gate ? 1 : 0,
       casa: world.house ? 1 : 0,
+      tronco: world.trunk ? 1 : 0,
+      pantallas: world.screenCount || 1,
       puentesMadera: n(world.wood),
     };
   }
@@ -212,7 +214,17 @@
       g.fillStyle = grad; g.fillRect(0, 0, s, s);
     }, 256);
     sky.wrapS = sky.wrapT = THREE.ClampToEdgeWrapping;
-    TEX = { grass: grass, dirt: dirt, wood: wood, crate: crate, stone: stone, roof: roof, path: path, sky: sky };
+    var hazard = makeTexture(function (g, s) {
+      g.fillStyle = '#f7c948'; g.fillRect(0, 0, s, s);
+      g.fillStyle = '#1c1c22';
+      for (var i = -2; i < 6; i++) {
+        g.beginPath();
+        g.moveTo(i * 32, s); g.lineTo(i * 32 + 32, 0);
+        g.lineTo(i * 32 + 48, 0); g.lineTo(i * 32 + 16, s);
+        g.fill();
+      }
+    });
+    TEX = { grass: grass, dirt: dirt, wood: wood, crate: crate, stone: stone, roof: roof, path: path, sky: sky, hazard: hazard };
     return TEX;
   }
 
@@ -247,6 +259,9 @@
       boarDark: std({ color: 0xd96a12, roughness: 0.7 }),
       boarSpot: std({ color: 0xb34d08, roughness: 0.7 }),
       metal: std({ color: 0xc7d3dc, roughness: 0.35, metalness: 0.75 }),
+      metalBright: std({ color: 0xf2f8fc, roughness: 0.16, metalness: 0.9, emissive: 0x5a6a76, emissiveIntensity: 0.35 }),
+      hazard: std({ map: t.hazard, roughness: 0.6 }),
+      danger: std({ color: 0xe33d1e, roughness: 0.45, emissive: 0x8a1400, emissiveIntensity: 0.55 }),
       metalDark: std({ color: 0x5d6b76, roughness: 0.45, metalness: 0.6 }),
       gold: std({ color: 0xffc928, roughness: 0.3, metalness: 0.55, emissive: 0x8a5a00, emissiveIntensity: 0.7 }),
       rock: std({ color: 0x8b98a3, roughness: 1, flatShading: true }),
@@ -386,6 +401,58 @@
     return g;
   }
 
+  // Tronco hueco multi-pantalla (v2.3.0): cilindro tumbado con
+  // boca oscura y anillos, hojas que se mecen y letrero. Pou entra
+  // por la boca y aparece en la siguiente pantalla (lógica en
+  // game.js); aquí solo se dibuja.
+  function trunkMesh(t) {
+    var g = new THREE.Group();
+    var cx = X(t.x + t.w / 2), baseY = Y(t.y + t.h);
+    var body = mesh(new THREE.CylinderGeometry(t.h * 0.46, t.h * 0.5, t.w, 20),
+      repeatMat(MAT.wood, 2, 1), cx, baseY + t.h * 0.46, -34);
+    body.rotation.z = Math.PI / 2;
+    body.castShadow = true; body.receiveShadow = true;
+    g.add(body);
+    // Boca oscura con anillos de madera clara.
+    var mouth = mesh(new THREE.CircleGeometry(31, 24),
+      new THREE.MeshBasicMaterial({ color: 0x140b04 }), cx, baseY + 40, 14);
+    g.add(mouth);
+    [34, 41].forEach(function (r, i) {
+      var ring = mesh(new THREE.TorusGeometry(r, i ? 2.4 : 4, 8, 28),
+        std2(i ? 0xa9743f : 0xc89a5a), cx, baseY + 40, 15);
+      g.add(ring);
+    });
+    // Raíces y hojas encima (se mecen: movimiento secundario).
+    [-44, 44].forEach(function (dx) {
+      var root = mesh(GEO.cone, MAT.trunk, cx + dx, baseY + 8, -6, 13, 26, 13);
+      root.rotation.z = dx < 0 ? 0.7 : -0.7;
+      g.add(root);
+    });
+    var leaves = new THREE.Group();
+    [[-36, 96, 20], [0, 108, 25], [36, 96, 20]].forEach(function (cfg) {
+      var leaf = mesh(GEO.sphereLow, MAT.leaf, cfg[0], cfg[1], -18, cfg[2], cfg[2] * 0.8, cfg[2] * 0.85);
+      leaf.castShadow = true;
+      leaves.add(leaf);
+    });
+    leaves.position.set(cx, baseY, 0);
+    g.add(leaves);
+    // Letrero de madera con flecha hacia la siguiente pantalla.
+    var sign = new THREE.Group();
+    var board = texturedBox(112, 27, 6, MAT.wood);
+    sign.add(board);
+    var arrowShape = new THREE.Shape();
+    arrowShape.moveTo(-26, -5); arrowShape.lineTo(8, -5); arrowShape.lineTo(8, -13);
+    arrowShape.lineTo(30, 0); arrowShape.lineTo(8, 13); arrowShape.lineTo(8, 5);
+    arrowShape.lineTo(-26, 5); arrowShape.closePath();
+    var arrow = new THREE.Mesh(new THREE.ExtrudeGeometry(arrowShape, { depth: 3, bevelEnabled: false }), MAT.cream);
+    arrow.position.z = 3;
+    sign.add(arrow);
+    sign.position.set(cx, baseY + t.h + 42, 6);
+    g.add(sign);
+    g.userData = { leaves: leaves, sign: sign, baseSignY: baseY + t.h + 42 };
+    return g;
+  }
+
   function houseMesh(house) {
     var hx = house.x, platY = house.platY;
     var g = new THREE.Group();
@@ -502,7 +569,61 @@
       origen: 'centro',
       mat: function (color) { return std2(color); },
     });
-    g.scale.setScalar(25);
+    g.scale.setScalar(22);
+    return g;
+  }
+
+  /* Enemigos nuevos estilo Red Ball 4 / Mario (v2.2.0), cada uno
+     con diseño y color propio sobre la familia Pou 3D:
+     saltador verde con resorte, volador morado con alas, pinchos
+     gris metálico, perseguidor rojo con gorra y jefe marrón con
+     cuernos a lo grande. */
+  var ENEMY_STYLE = {
+    saltador: { id: 'poucito', color: 0x58b368, scale: 20 },
+    volador: { id: 'poucito', color: 0x8a5fc0, scale: 20 },
+    pinchos: { id: 'poucito', color: 0x7d8b96, scale: 20 },
+    perseguidor: { id: 'poucito', color: 0xd94f3d, scale: 21 },
+    jefe: { id: 'jefe', color: 0x77482f, scale: 34 },
+  };
+  function enemyMesh(en) {
+    var kind = (en && en.kind) || 'jabali';
+    if (kind === 'jabali' || !ENEMY_STYLE[kind]) return boarMesh();
+    var st = ENEMY_STYLE[kind];
+    var g = window.Personajes3D.crear(THREE, st.id, {
+      origen: 'centro', color: st.color,
+      mat: function (color) { return std2(color); },
+    });
+    var inner = g.userData.inner;
+    if (kind === 'saltador') {
+      var coil = mesh(GEO.cylinder, std2(0xe33d1e), 0, -1.25, 0, 0.34, 0.4, 0.34);
+      inner.add(coil);
+      var pad = mesh(GEO.box, std2(0xffd23f), 0, -1.48, 0, 0.85, 0.12, 0.6);
+      inner.add(pad);
+    } else if (kind === 'volador') {
+      g.userData.wings = [];
+      [-1, 1].forEach(function (sx) {
+        var pivot = new THREE.Group();
+        pivot.position.set(sx * 0.72, 0.32, -0.1);
+        var wing = mesh(GEO.sphereLow, std2(0xc9a8f2), sx * 0.55, 0.08, 0, 0.62, 0.16, 0.34, pivot);
+        wing.rotation.z = sx * 0.35;
+        inner.add(pivot);
+        g.userData.wings.push({ pivot: pivot, sx: sx });
+      });
+    } else if (kind === 'pinchos') {
+      for (var i = 0; i < 9; i++) {
+        var a = (i / 9) * Math.PI * 2;
+        var spike = mesh(GEO.cone, std2(0xd7e1e8), Math.cos(a) * 0.92, Math.sin(a) * 0.92, 0, 0.17, 0.5, 0.17);
+        spike.rotation.z = a - Math.PI / 2;
+        inner.add(spike);
+      }
+    } else if (kind === 'perseguidor') {
+      var cap = mesh(GEO.sphereLow, std2(0x2a4d8f), 0, 0.86, 0.1, 0.52, 0.3, 0.52);
+      inner.add(cap);
+      var brim = mesh(GEO.box, std2(0x2a4d8f), 0, 0.74, 0.62, 0.7, 0.08, 0.42);
+      inner.add(brim);
+    }
+    g.scale.setScalar(st.scale);
+    g.userData.kind = kind;
     return g;
   }
 
@@ -527,6 +648,30 @@
     g.add(blades);
     var hub = mesh(GEO.sphereLow, MAT.metal, cx, cy, 2, 7, 7, 5);
     g.add(hub);
+    // Marco de franjas de aviso + rejilla: se lee como máquina.
+    [[0, f.h / 2 - 3, f.w, 6], [0, -f.h / 2 + 3, f.w, 6],
+     [-f.w / 2 + 3, 0, 6, f.h], [f.w / 2 - 3, 0, 6, f.h]].forEach(function (b) {
+      var strip = mesh(GEO.box, repeatMat(MAT.hazard, Math.max(1, b[2] / 30), 1),
+        cx + b[0], cy + b[1], -1, b[2], b[3], 3);
+      g.add(strip);
+    });
+    [-0.45, 0, 0.45].forEach(function (k) {
+      var bar = mesh(GEO.cylinder, MAT.metalDark, cx, cy + k * f.h * 0.8, 3, 1.6, f.w - 14, 1.6);
+      bar.rotation.z = Math.PI / 2;
+      g.add(bar);
+    });
+    // Flechas translúcidas que suben por la columna de aire.
+    var chevrons = new THREE.Group();
+    for (var ci = 0; ci < 3; ci++) {
+      var chev = mesh(GEO.cone,
+        new THREE.MeshBasicMaterial({ color: 0xeaf7ff, transparent: true, opacity: 0.5, depthWrite: false }),
+        0, 0, 0, 13, 16, 4);
+      chev.userData.phase = ci / 3;
+      chevrons.add(chev);
+    }
+    chevrons.position.set(cx, cy + f.h / 2, 4);
+    g.add(chevrons);
+    g.userData.chevrons = chevrons;
     // Columna de aire translúcida que eleva a Pou.
     var air = new THREE.Mesh(new THREE.CylinderGeometry(f.w * 0.42, f.w * 0.55, 200, 18, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.13, depthWrite: false, side: THREE.DoubleSide }));
@@ -747,7 +892,7 @@
     dyn = {
       bg: bg, boxes: [], rocks: [], enemies: [], moving: [], stars: [],
       springs: [], checkpoints: [], fans: [], wheels: [], hazardStars: [],
-      gate: null, button: null, house: null, pou: null, particles: null,
+      gate: null, button: null, house: null, trunk: null, pou: null, particles: null,
     };
 
     var woodSet = world.wood || [];
@@ -778,30 +923,69 @@
       wall.position.set(X(wx), 0, -44);
       scene.add(wall);
     });
-    // Pinchos metálicos cónicos instanciados (1 draw call por nivel).
-    var spikeXf = [];
+    // Pinchos 3D: base metálica con franja de aviso amarilla/
+    // negra, remaches y puntas brillantes. Conos y puntas van
+    // instanciados (2 draw calls); los tamaños alternan pero la
+    // punta queda a la misma altura de siempre: la colisión del
+    // nivel no cambia, solo se lee mejor el peligro.
+    var spikeXf = [], rivetXf = [];
     (world.spikes || []).forEach(function (s) {
-      var base = texturedBox(s.w, 8, 34, MAT.wood);
-      base.position.set(X(s.x + s.w / 2), Y(s.y + s.h) + 3, -12);
-      base.castShadow = false;
+      var baseY = Y(s.y + s.h);
+      var plate = texturedBox(s.w + 6, 4, 40, MAT.metalDark);
+      plate.position.set(X(s.x + s.w / 2), baseY + 1, -12);
+      plate.receiveShadow = true;
+      scene.add(plate);
+      var base = texturedBox(s.w, 8, 36, MAT.metal);
+      base.position.set(X(s.x + s.w / 2), baseY + 6, -12);
+      base.receiveShadow = true;
       scene.add(base);
+      var stripe = mesh(GEO.box, repeatMat(MAT.hazard, Math.max(1, s.w / 30), 1),
+        X(s.x + s.w / 2), baseY + 6, 7, s.w, 7, 2.5);
+      scene.add(stripe);
+      var nRiv = Math.max(2, Math.round(s.w / 26));
+      for (var ri = 0; ri < nRiv; ri++) {
+        rivetXf.push([X(s.x + (ri + 0.5) * (s.w / nRiv)), baseY + 6, 9]);
+      }
       var n = Math.max(2, Math.round(s.w / 17));
+      var tipY = baseY + s.h * 1.12 + 3.5; // misma punta que antes
       for (var i = 0; i < n; i++) {
         for (var row = 0; row < 2; row++) {
-          spikeXf.push([X(s.x + (i + 0.5) * (s.w / n)), Y(s.y + s.h) + s.h * 0.62,
-            -20 + row * 17, s.h + 7]);
+          var alto = (s.h + 7) * ((i + row) % 2 ? 0.86 : 1); // alternos
+          var ancho = (i + row) % 2 ? 6.4 : 8.2;
+          var px = X(s.x + (i + 0.5 + (row ? 0.28 : 0)) * (s.w / n));
+          if (px > X(s.x + s.w - 4)) px = X(s.x + s.w - 4);
+          spikeXf.push([px, tipY - alto / 2, -20 + row * 17, alto, ancho]);
         }
       }
     });
     if (spikeXf.length) {
       var spikes = new THREE.InstancedMesh(GEO.cone, MAT.metal, spikeXf.length);
+      var tips = new THREE.InstancedMesh(GEO.cone, MAT.metalBright, spikeXf.length);
       var sm4 = new THREE.Matrix4(), sq = new THREE.Quaternion();
       spikeXf.forEach(function (sf, idx) {
         sm4.compose(new THREE.Vector3(sf[0], sf[1], sf[2]), sq,
-          new THREE.Vector3(7.5, sf[3], 7.5));
+          new THREE.Vector3(sf[4], sf[3], sf[4]));
         spikes.setMatrixAt(idx, sm4);
+        // Punta brillante: el tercio superior, un poco más fino.
+        var tipH = sf[3] * 0.36;
+        sm4.compose(new THREE.Vector3(sf[0], sf[1] + sf[3] / 2 - tipH / 2, sf[2]), sq,
+          new THREE.Vector3(sf[4] * 0.42, tipH, sf[4] * 0.42));
+        tips.setMatrixAt(idx, sm4);
       });
+      spikes.castShadow = true;
+      spikes.receiveShadow = true;
       scene.add(spikes);
+      scene.add(tips);
+    }
+    if (rivetXf.length) {
+      var rivets = new THREE.InstancedMesh(GEO.sphereLow, MAT.metalDark, rivetXf.length);
+      var rm42 = new THREE.Matrix4(), rq2 = new THREE.Quaternion();
+      rivetXf.forEach(function (rf, idx) {
+        rm42.compose(new THREE.Vector3(rf[0], rf[1], rf[2]), rq2,
+          new THREE.Vector3(2.2, 2.2, 1.6));
+        rivets.setMatrixAt(idx, rm42);
+      });
+      scene.add(rivets);
     }
     (world.planks || []).forEach(function (p) {
       var m = texturedBox(p.w, p.h, 30, repeatMat(MAT.wood, 1, p.h / 80));
@@ -820,8 +1004,8 @@
       scene.add(m);
       dyn.rocks.push(m);
     });
-    (world.enemies || []).forEach(function () {
-      var m = boarMesh();
+    (world.enemies || []).forEach(function (en) {
+      var m = enemyMesh(en);
       scene.add(m);
       dyn.enemies.push(m);
     });
@@ -852,6 +1036,8 @@
       var rim = mesh(new THREE.TorusGeometry(w.r, 7, 10, 36), MAT.wood, 0, 0, -16);
       rim.castShadow = true;
       g.add(rim);
+      var rimMetal = mesh(new THREE.TorusGeometry(w.r + 6, 2.6, 8, 36), MAT.metalDark, 0, 0, -16);
+      g.add(rimMetal);
       var rotor = new THREE.Group();
       for (var i = 0; i < 4; i++) {
         var spoke = mesh(GEO.box, MAT.wood, 0, 0, -16, w.r * 2 - 8, 7, 7);
@@ -861,8 +1047,14 @@
       var plank = texturedBox(w.len, 13, 40, MAT.wood);
       plank.position.z = -6;
       rotor.add(plank);
+      [-w.len / 2 + 9, w.len / 2 - 9].forEach(function (dx) {
+        var cap = mesh(GEO.box, repeatMat(MAT.hazard, 1, 1), dx, 0, 15, 18, 13.5, 3);
+        rotor.add(cap);
+        var bolt = mesh(GEO.sphereLow, MAT.metalDark, dx, 0, 18, 3, 3, 2);
+        rotor.add(bolt);
+      });
       g.add(rotor);
-      var hub = mesh(GEO.sphereLow, MAT.metal, 0, 0, -4, 10, 10, 8);
+      var hub = mesh(GEO.sphereLow, MAT.danger, 0, 0, -4, 10, 10, 8);
       g.add(hub);
       g.position.set(X(w.cx), Y(w.cy), 0);
       g.userData.rotor = rotor;
@@ -874,12 +1066,23 @@
       var core = mesh(GEO.sphere, hs.color === 'white' ? MAT.white : std2(0x9c6a33), 0, 0, 0, hs.r, hs.r, hs.r * 0.8);
       core.castShadow = true;
       g.add(core);
+      var ring = mesh(new THREE.TorusGeometry(hs.r * 0.92, 2.6, 8, 28), MAT.danger, 0, 0, hs.r * 0.55);
+      g.add(ring);
+      var eye = mesh(GEO.sphereLow, MAT.danger, 0, 0, hs.r * 0.72, hs.r * 0.34, hs.r * 0.34, hs.r * 0.2);
+      g.add(eye);
+      g.userData.ring = ring;
       for (var i = 0; i < 10; i++) {
         var a = i * Math.PI / 5;
+        var largo = i % 2 ? 11 : 15;
         var spike = mesh(GEO.cone, hs.color === 'white' ? MAT.metal : std2(0x6b4423),
-          Math.cos(a) * (hs.r + 4), Math.sin(a) * (hs.r + 4), 0, 5, 13, 5);
+          Math.cos(a) * (hs.r + largo / 2 - 2), Math.sin(a) * (hs.r + largo / 2 - 2), 0, 5, largo, 5);
         spike.rotation.z = a - Math.PI / 2;
+        spike.castShadow = true;
         g.add(spike);
+        var tip = mesh(GEO.cone, MAT.metalBright,
+          Math.cos(a) * (hs.r + largo - 4), Math.sin(a) * (hs.r + largo - 4), 0, 2.1, 6, 2.1);
+        tip.rotation.z = a - Math.PI / 2;
+        g.add(tip);
       }
       g.position.set(X(hs.x), Y(hs.y), 6);
       scene.add(g);
@@ -923,6 +1126,7 @@
       g.add(flag);
       g.position.set(X(cp.x + cp.w / 2), Y(cp.baseY || (cp.y + cp.h)), -4);
       g.userData.flagMat = flagMat;
+      g.userData.flag = flag;
       scene.add(g);
       dyn.checkpoints.push(g);
     });
@@ -930,8 +1134,14 @@
       dyn.button = buttonMesh(world.button);
       scene.add(dyn.button);
     }
-    dyn.house = houseMesh(world.house);
-    scene.add(dyn.house);
+    if (world.trunk) {
+      dyn.trunk = trunkMesh(world.trunk);
+      scene.add(dyn.trunk);
+    }
+    if (world.house) {
+      dyn.house = houseMesh(world.house);
+      scene.add(dyn.house);
+    }
     if (world.gate) {
       dyn.gate = gateMesh(world.gate);
       scene.add(dyn.gate);
@@ -962,7 +1172,7 @@
     dyn.pou = pouMesh();
     scene.add(dyn.pou);
     builtFor = world;
-    builtKey = snap.level + ':' + snap.mode;
+    builtKey = snap.level + ':' + snap.mode + ':' + (snap.screen || 0);
   }
 
   function disposeScene() {
@@ -1034,6 +1244,9 @@
   function sync(snap) {
     var world = snap.world, player = snap.player, t = snap.elapsed;
     var reduced = snap.reducedMotion;
+    var dt = dyn.lastSyncT === undefined ? 1 / 60 : t - dyn.lastSyncT;
+    if (!(dt > 0) || dt > 0.25) dt = 1 / 60;
+    dyn.lastSyncT = t;
     (world.boxes || []).forEach(function (b, i) {
       var m = dyn.boxes[i];
       if (m) m.position.set(X(b.x + b.w / 2), Y(b.y + b.h / 2), -4);
@@ -1049,13 +1262,29 @@
     (world.enemies || []).forEach(function (en, i) {
       var m = dyn.enemies[i];
       if (!m) return;
-      m.position.set(X(en.x + en.w / 2), Y(en.y + en.h / 2) + 4, 2);
-      var dir = Math.cos(t * en.speed + (en.phase || 0)) >= 0 ? 1 : -1;
+      // Escala 22: las pezuñas (y local -1,22) quedan justo en la
+      // base de su hitbox de 40px de alto.
+      m.position.set(X(en.x + en.w / 2), Y(en.y + en.h / 2) + (en.kind === 'jefe' ? 2 : 7), 2);
+      var dir = en.face ? (en.face >= 0 ? 1 : -1)
+        : (Math.cos(t * en.speed + (en.phase || 0)) >= 0 ? 1 : -1);
       m.rotation.y = dir > 0 ? 0 : Math.PI;
-      window.Personajes3D.animar(m, t, {
-        walk: 1, phase: en.phase || 0, reducedMotion: reduced, origenCentro: true,
+      var mu = m.userData;
+      if (mu._prevX === undefined) { mu._prevX = en.x; mu._gait = en.phase || 0; }
+      mu._gait += Math.abs(en.x - mu._prevX) * 0.11;
+      mu._prevX = en.x;
+      var cerca = player && Math.abs((player.x + player.w / 2) - (en.x + en.w / 2)) < 170
+        && Math.abs((player.y + player.h / 2) - (en.y + en.h / 2)) < 90;
+      if (mu.wings) mu.wings.forEach(function (w) {
+        w.pivot.rotation.z = w.sx * (reduced ? 0.3 : Math.sin(t * 18 + (en.phase || 0)) * 0.65);
       });
-      m.position.y += reduced ? 0 : Math.abs(Math.sin(t * 11 + (en.phase || 0))) * 2.4;
+      if (en.kind === 'pinchos' && mu.inner) mu.inner.rotation.z = reduced ? 0 : -en.x / 26;
+      window.Personajes3D.animar(m, t, {
+        walk: en.kind === 'volador' ? 0 : 1, phase: en.phase || 0, gaitPhase: mu._gait,
+        armsUp: en.kind === 'saltador', scary: en.kind === 'jefe' || en.kind === 'perseguidor',
+        reducedMotion: reduced, origenCentro: true,
+        reaccion: cerca ? 'enojo' : null,
+        lookX: cerca && player ? ((player.x > en.x) === (dir > 0) ? 0.035 : -0.035) : 0,
+      });
     });
     (world.moving || []).forEach(function (mv, i) {
       var m = dyn.moving[i];
@@ -1077,10 +1306,32 @@
     });
     (world.checkpoints || []).forEach(function (cp, i) {
       var m = dyn.checkpoints[i];
-      if (m) m.userData.flagMat.color.set(cp.active ? 0x3d9e4d : 0xb9c4cc).convertSRGBToLinear();
+      if (!m) return;
+      m.userData.flagMat.color.set(cp.active ? 0x3d9e4d : 0xb9c4cc).convertSRGBToLinear();
+      // La bandera ondea (secundario) y más fuerte si está activa.
+      if (m.userData.flag) {
+        m.userData.flag.rotation.y = reduced ? 0
+          : Math.sin(t * (cp.active ? 7 : 4) + i * 1.9) * (cp.active ? 0.42 : 0.26);
+      }
     });
+    if (dyn.trunk) {
+      // Hojas del tronco meciéndose y letrero balanceándose.
+      dyn.trunk.userData.leaves.rotation.z = reduced ? 0 : Math.sin(t * 1.9) * 0.045;
+      dyn.trunk.userData.sign.position.y = dyn.trunk.userData.baseSignY +
+        (reduced ? 0 : Math.sin(t * 2.3) * 2.4);
+      dyn.trunk.userData.sign.rotation.z = reduced ? 0 : Math.sin(t * 1.7) * 0.03;
+    }
     dyn.fans.forEach(function (f) {
       f.userData.blades.rotation.z = reduced ? 0.6 : -t * 9;
+      if (f.userData.chevrons) {
+        f.userData.chevrons.children.forEach(function (chev) {
+          var ph = reduced ? chev.userData.phase : (t * 0.55 + chev.userData.phase) % 1;
+          chev.position.y = 12 + ph * 175;
+          chev.material.opacity = 0.55 * (1 - ph);
+          var cs = 0.75 + ph * 0.6;
+          chev.scale.set(13 * cs, 16, 4);
+        });
+      }
     });
     (world.wheels || []).forEach(function (w, i) {
       var m = dyn.wheels[i];
@@ -1088,6 +1339,8 @@
     });
     dyn.hazardStars.forEach(function (hs, i) {
       hs.rotation.z = reduced ? 0 : t * 0.9 + i * 1.7;
+      var pulso = reduced ? 1 : 1 + Math.sin(t * 4.2 + i * 1.7) * 0.045;
+      hs.scale.setScalar(pulso);
     });
     if (dyn.button && world.button) {
       var pressed = world.button.pressed;
@@ -1147,31 +1400,57 @@
       var cx = player.x + player.w / 2, cy = player.y + player.h / 2;
       pou.position.set(X(cx), Y(cy), 16);
       var squash = snap.squashT || 0;
+      var walking = player.ground && Math.abs(player.vx) > 24 && !snap.floatMode;
       var stretch = 0;
       if (!player.ground && !snap.floatMode) {
         stretch = Math.max(-0.16, Math.min(0.2, -player.vy / 3200));
       }
       var deflate = snap.deflateT > 0 ? Math.min(1, snap.deflateT / 0.35) : 0;
       var breathe = reduced ? 0 : Math.sin(t * 3.1) * 0.012;
-      var sx = (player.w / 2) * (1 + squash * 0.22 - stretch * 0.55 + deflate * 0.55 + breathe);
-      var sy = (player.h / 2) * (1 - squash * 0.26 + stretch - deflate * 0.72 - breathe);
-      pou.scale.set(Math.max(6, sx), Math.max(5, sy), Math.min(player.w, player.h) * 0.46);
+      // Proporciones de la referencia: la escala anterior (20x26)
+      // estrechaba a Pou y enterraba los pies 4px bajo el suelo.
+      // Ahora es más ancho (ojos enormes pegados se leen igual que
+      // la imagen), la altura total sigue siendo la del hitbox y
+      // los pies quedan apoyados justo en su base; el desborde
+      // lateral es ~2px por lado, sin mentir la colisión.
+      var sx = (player.w / 2) * 1.1 * (1 + squash * 0.22 - stretch * 0.55 + deflate * 0.55 + breathe);
+      var sy = (player.h / 2) * 0.926 * (1 - squash * 0.26 + stretch - deflate * 0.72 - breathe);
+      pou.scale.set(Math.max(6, sx), Math.max(5, sy), Math.min(player.w, player.h) * 0.5);
+      // Ancla: pies (y local -1,16) en la base; flotando manda el
+      // cuerpo (-0,98). Se suaviza para que inflarse no dé un salto.
+      var anchorMeta = snap.floatMode ? 0.98 : 1.16;
+      if (dyn.pouAnchor === undefined) dyn.pouAnchor = anchorMeta;
+      dyn.pouAnchor += (anchorMeta - dyn.pouAnchor) * (1 - Math.exp(-dt * 8));
+      pou.position.y += dyn.pouAnchor * sy - player.h / 2;
       pou.rotation.z = snap.celebrating
         ? Math.sin(t * 9) * 0.35
         : Math.max(-0.14, Math.min(0.14, player.vx / 2400)) * (snap.floatMode ? 1.6 : 1);
-      pou.rotation.y = (player.face || 1) * 0.16;
+      // Giro suave hacia donde camina: se ve la zancada y los
+      // brazos en contramarcha sin perder los ojos de la referencia.
+      var rotMeta = (player.face || 1) * (walking ? 0.62 : snap.floatMode ? 0.3 : 0.18);
+      if (dyn.pouRotY === undefined) dyn.pouRotY = rotMeta;
+      dyn.pouRotY += (rotMeta - dyn.pouRotY) * (1 - Math.exp(-dt * 7));
+      pou.rotation.y = dyn.pouRotY;
+      if (walking && !reduced) {
+        if (dyn.gaitPhase === undefined) dyn.gaitPhase = snap.walkPhase || 0;
+        dyn.gaitPhase += dt * (5 + Math.abs(player.vx) * 0.03);
+      }
       var u = pou.userData;
-      var walking = player.ground && Math.abs(player.vx) > 24 && !snap.floatMode;
       // Movimiento vivo de la biblia: brazos/pies en contramarcha,
       // parpadeo, respiración, mirada y boca al apretarse.
       window.Personajes3D.animar(pou, t, {
         walk: walking ? (Math.abs(player.vx) > 260 ? 2 : 1) : 0,
-        phase: snap.walkPhase || 0,
+        phase: 0,
+        gaitPhase: dyn.gaitPhase || 0,
         reducedMotion: reduced,
         origenCentro: true,
         float: !!snap.floatMode,
-        hideFeet: !!snap.floatMode,
-        mouthOpen: (snap.floatMode && squash > 0.35) || snap.celebrating,
+        hideFeet: false, // inflado: piecitos colgando como la imagen
+        inflado: snap.floatMode ? 1 : 0,
+        squash: squash * 0.06 + deflate * 0.1 - stretch * 0.35,
+        reaccion: snap.celebrating ? 'alegria'
+          : (snap.trauma || 0) > 0.45 || deflate > 0.55 ? 'susto' : null,
+        mouthOpen: !!snap.floatMode || snap.celebrating, // boca en D al inflarse
         lookX: Math.max(-0.07, Math.min(0.07, player.vx / 2600)),
         lookY: Math.max(-0.06, Math.min(0.06, -player.vy / 5200)),
       });
@@ -1206,7 +1485,7 @@
       if (!renderer && !initRenderer()) { failed = true; return false; }
       wrap.classList.remove('hidden');
       resize();
-      if (builtFor !== snap.world || builtKey !== snap.level + ':' + snap.mode) {
+      if (builtFor !== snap.world || builtKey !== snap.level + ':' + snap.mode + ':' + (snap.screen || 0)) {
         buildScene(snap);
         // Precompila shaders/materiales al entrar al nivel (r128:
         // renderer.compile; compileAsync llegó en r158) para que el

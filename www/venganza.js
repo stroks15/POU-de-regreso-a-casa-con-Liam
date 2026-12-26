@@ -184,7 +184,10 @@ function loadSave() {
   }
   if (!p) return null;
   const v = Number.isInteger(p.version) ? p.version : 1;
-  if (v > SAVE_VERSION) return null; // de una versión futura: no adivinar
+  if (v > 3) return null; // de una versión futura: no adivinar
+  // Guardado v3 del 3D: día/paso equivalen a fase/paso; continuar
+  // en 2D no debe borrar el progreso hecho en 3D.
+  if (v === 3 && p.phase === undefined) { p.phase = p.day; }
   // Validación (skill save-systems): rangos y tipos sanos siempre,
   // para que un guardado raro nunca deje el juego bloqueado.
   const ph = clamp(Number.isInteger(p.phase) ? p.phase : 0, 0, PHASES.length - 1);
