@@ -1031,6 +1031,7 @@ function modeLevel(n, adult) {
         ? 'NORMAL · ¡JEFE DE MUNDO! El Pou gigante custodia la casa: pasa cuando se aleje'
         : 'NORMAL · Cierre de mundo: foso, perseguidor y saltador en un solo nivel';
     }
+    base.trunk = null; base.screens = null; base.screenIndex = 0; base.screenCount = 1;
     return base;
   }
 
@@ -1111,6 +1112,64 @@ function modeLevel(n, adult) {
     base.stars = stars3([220, 370], [480, 450], [700, 330]);
     base.hint = 'ADULTO · ¡JEFE DE MUNDO! Pou gigante te persigue en su tramo: distráelo y sube a la casa';
   }
+  /* ===== ADULTO multi-pantalla (v2.3.0, pedido de Edgar) =====
+     En 8 niveles la casa NO está en la primera pantalla: hay que
+     superar los obstáculos, entrar por el tronco hueco a la
+     siguiente pantalla (obstáculos nuevos) y solo en la última
+     está la casa. Niveles 5/11/17/23: 2 pantallas; jefes de mundo
+     6/12/18/24: 3 pantallas. La pantalla final es el diseño de
+     arriba tal cual; las previas son diseños propios. Al morir se
+     reinicia la pantalla actual, no todo el nivel. */
+  if ([5, 6, 11, 12, 17, 18, 23, 24].includes(n)) {
+    const total = idx === 5 ? 3 : 2;
+    const previa = (k) => {
+      const sc = {
+        spawn: { x: 70, y: 580 }, plats: [], boxes: [], moving: [], ceilings: [],
+        spikes: [], button: null, gate: null, slopes: [], springs: [], stars: [],
+        checkpoints: [], wood: [], rocks: [], enemies: [], fans: [], wheels: [],
+        hazardStars: [], planks: [], respawn: null, house: null,
+        trunk: { x: 806, y: G - 96, w: 118, h: 96 }, hint: '',
+      };
+      const tipo = (n + k) % 3;
+      if (tipo === 0) { // Foso de pinchos + plataforma móvil + saltador
+        sc.plats = [[0, G, 300, 80], [620, G, 340, 80], [300, 700, 320, 20],
+          [150, 520, 130, 20], [660, 500, 140, 20]];
+        sc.moving = [{ x: 400, y: 500, w: 120, h: 18, axis: 'x', baseX: 400, ampX: 85, speed: 0.9 + world * 0.12, color: 'orange' }];
+        sc.spikes = [{ x: 330, y: 684, w: 260, h: 16 }];
+        sc.enemies = [enemy('saltador', 720, G - 40, 55, { ampY: 100 })];
+        sc.checkpoints = [cp(250, G)];
+        sc.hint = 'Cruza el foso y entra por el tronco hueco a la siguiente pantalla';
+      } else if (tipo === 1) { // Corredor de flotar preciso + volador
+        sc.plats = [[0, G, 240, 80], [720, G, 240, 80], [240, 700, 480, 20]];
+        sc.ceilings = [[240, 430, 480, 40]];
+        sc.spikes = [{ x: 250, y: 684, w: 460, h: 16 }];
+        sc.enemies = [enemy('volador', 480, 560, 140, { ampY: 34 })];
+        if (world >= 2) sc.enemies.push(enemy('pinchos', 800, 500, 0));
+        sc.checkpoints = [cp(190, G)];
+        sc.hint = 'Flota con precisión por el corredor y entra por el tronco hueco';
+      } else { // Ventilador, rueda y pinchos móviles
+        sc.plats = [[0, G, 960, 80], [180, 500, 140, 20], [640, 500, 140, 20]];
+        sc.fans = [{ x: 120, y: G - 56, w: 56, h: 56 }];
+        sc.wheels = [{ cx: 480, cy: 510, r: 78, len: 156, angle: 0, speed: 0.55 + world * 0.1 }];
+        sc.spikes = [{ x: 560, y: G - 16, w: 66, h: 16 }];
+        sc.enemies = [enemy('pinchos', 330, G - 40, 90), enemy('jabali', 700, G - 40, 45)];
+        sc.springs = [{ x: 250, y: G - 16, w: 44, h: 16, anim: 0 }];
+        sc.checkpoints = [cp(430, G)];
+        sc.hint = 'Rueda, ventilador y pinchos móviles: el tronco hueco lleva a la siguiente pantalla';
+      }
+      return sc;
+    };
+    const screens = [];
+    for (let k = 0; k < total - 1; k++) screens.push(previa(k));
+    base.trunk = null;
+    screens.push(base);
+    const first = screens[0];
+    return Object.assign({}, first, {
+      screens, screenIndex: 0, screenCount: total,
+      hint: 'Pantalla 1 de ' + total + ' · ' + first.hint,
+    });
+  }
+  base.trunk = null; base.screens = null; base.screenIndex = 0; base.screenCount = 1;
   return base;
 }
 /* Tabla de niveles 3-24 hechos a mano (aproximados al video, no copias
@@ -1635,16 +1694,50 @@ function allPlats(lv) {
 }
 
 /* ---------- Setup / flujo ---------- */
+const SCREEN_KEYS = ['spawn', 'plats', 'boxes', 'moving', 'ceilings', 'spikes',
+  'button', 'gate', 'slopes', 'springs', 'stars', 'checkpoints', 'wood', 'rocks',
+  'enemies', 'fans', 'wheels', 'hazardStars', 'planks', 'house', 'trunk', 'hint'];
+function normalizeScreen(sc) {
+  sc.boxes = (sc.boxes || []).map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
+  sc.moving = (sc.moving || []).map(m => ({ ...m }));
+  sc.rocks = (sc.rocks || []).map(r => ({ ...r, vx: 0, vy: 0, ground: false }));
+  sc.enemies = (sc.enemies || []).map(e => ({ ...e, phase: Math.random() * 6.28 }));
+  sc.wheels = (sc.wheels || []).map(w => ({ ...w }));
+  sc.respawn = null;
+  delete sc._allPlats;
+  return sc;
+}
+// Cambia el mundo a otra pantalla del mismo nivel (tronco hueco).
+// El reaparecer queda en el inicio de ESA pantalla: al morir se
+// reinicia la pantalla actual, no todo el nivel (justo en Adulto).
+function applyScreen(i) {
+  const sc = world.screens[i];
+  for (const k of SCREEN_KEYS) world[k] = sc[k];
+  world.screenIndex = i;
+  delete world._allPlats;
+  world.respawn = { x: sc.spawn.x, y: sc.spawn.y };
+  world.hint = 'Pantalla ' + (i + 1) + ' de ' + world.screenCount + ' · ' + sc.hint;
+  const hint = $('hint-bar');
+  if (hint) hint.textContent = world.hint;
+  $('pause-status').textContent = 'Nivel ' + (level + 1) + ' · pantalla ' +
+    (i + 1) + ' de ' + world.screenCount + ' · llega a la casa';
+  updateHintVisibility();
+}
 function setupLevel(idx) {
   level = idx;
   world = buildLevel(idx + 1, gameMode);
-  world.boxes = world.boxes.map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
-  world.moving = world.moving.map(m => ({ ...m }));
-  // Rocas (con velocidad y apoyo, como las cajas), enemigos (fase de
-  // patrulla aleatoria) y ruedas (ángulo inicial propio).
-  world.rocks = (world.rocks || []).map(r => ({ ...r, vx: 0, vy: 0, ground: false }));
-  world.enemies = (world.enemies || []).map(e => ({ ...e, phase: Math.random() * 6.28 }));
-  world.wheels = (world.wheels || []).map(w => ({ ...w }));
+  if (world.screens) {
+    world.screens = world.screens.map(normalizeScreen);
+    // Reintento tras reventar: se vuelve a la pantalla donde ibas.
+    const scr = (pendingSpawn && pendingSpawn.level === idx && pendingSpawn.screen)
+      ? Math.min(pendingSpawn.screen, world.screenCount - 1) : 0;
+    for (const k of SCREEN_KEYS) world[k] = world.screens[scr][k];
+    world.screenIndex = scr;
+    world.respawn = { x: world.spawn.x, y: world.spawn.y };
+    world.hint = 'Pantalla ' + (scr + 1) + ' de ' + world.screenCount + ' · ' + world.hint;
+  } else {
+    normalizeScreen(world);
+  }
   // Reintento tras reventar el globo: se reaparece en el último
   // checkpoint del mismo nivel (si lo había); si no, en el inicio.
   const start = (pendingSpawn && pendingSpawn.level === idx)
@@ -1962,7 +2055,7 @@ function burstBalloon() {
   Music.sfx('burst');
   addTrauma(0.5);
   jumpBufferT = 0; coyoteT = 0;
-  pendingSpawn = (world && world.respawn) ? { ...world.respawn, level } : null;
+  pendingSpawn = (world && world.respawn) ? { ...world.respawn, level, screen: world.screenIndex || 0 } : null;
   running = false;
   state = 'failed';
   floatMode = false;
@@ -2554,11 +2647,37 @@ function update(dt) {
   // Caída fuera del mundo: reaparece en el spawn, sin perder el nivel.
   if (player.y > H + 120) { respawn(); return; }
 
+  // Tronco hueco (Adulto multi-pantalla): al entrar, Pou pasa a la
+  // siguiente pantalla con obstáculos nuevos; la casa solo está en
+  // la última. Se desinfla, recupera el aire y reaparece a la
+  // izquierda de la nueva pantalla.
+  if (world.trunk && world.screens && intersects(player, world.trunk)) {
+    const next = world.screenIndex + 1;
+    if (floatMode) setFloat(false);
+    applyScreen(next);
+    player.x = world.spawn.x; player.y = world.spawn.y;
+    player.vx = 0; player.vy = 0; player.ground = false; player.groundPlat = null;
+    airLeft = AIR_MAX; updateAirHud();
+    Music.sfx('checkpoint');
+    showToast(next === world.screenCount - 1
+      ? '¡Por el tronco! Última pantalla: ahí está la casa de Pou'
+      : '¡Por el tronco! Pantalla ' + (next + 1) + ' de ' + world.screenCount);
+    for (let i = 0; i < 14 && !REDUCED_MOTION; i++) {
+      particles.push({
+        x: player.x + player.w / 2, y: player.y + player.h / 2,
+        vx: (Math.random() - 0.5) * 180, vy: -40 - Math.random() * 120,
+        life: 0.5 + Math.random() * 0.3, max: 0.8, size: 2 + Math.random() * 3,
+        color: '#a8d97a',
+      });
+    }
+    return;
+  }
+
   // Puerta: al cruzar su parte baja, nivel completado. En modo normal,
   // si hay compuerta, debe estar abierta; en Kids nunca hay compuerta.
   // En Kids, antes de completar, Pou celebra: salta y gira de alegría
   // durante ~1 s y luego se muestra la pantalla de nivel completado.
-  if (intersects(player, doorTriggerRect(world)) && (!world.gate || world.gate.open)) {
+  if (world.house && intersects(player, doorTriggerRect(world)) && (!world.gate || world.gate.open)) {
     if (gameMode === 'kids' && !celebrating) {
       celebrating = true; celebrateT = 0;
       if (floatMode) setFloat(false); // celebrar en forma normal
@@ -3517,6 +3636,48 @@ function drawHazardStar(hs) {
   drawStarShape(cx - 2, cy - 3, hs.r - 5); ctx.fill();
 }
 
+// Tronco hueco que lleva a la siguiente pantalla (Adulto
+// multi-pantalla): cilindro de madera tumbado, boca oscura con
+// anillos, hojas que se mecen y letrero con flecha.
+function drawTrunk(t) {
+  const cx = t.x + t.w / 2, baseY = t.y + t.h;
+  softShadow(cx, baseY + 5, t.w * 0.55, 8, 0.3);
+  const g = ctx.createLinearGradient(t.x, t.y, t.x, baseY);
+  g.addColorStop(0, '#a9743f'); g.addColorStop(0.55, '#8a5a2b'); g.addColorStop(1, '#6b4423');
+  ctx.fillStyle = g; ctx.strokeStyle = '#4a2c10'; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.roundRect(t.x, t.y + 14, t.w, t.h - 14, 26); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(74,44,16,0.55)'; ctx.lineWidth = 2;
+  for (let i = 1; i < 4; i++) {
+    ctx.beginPath();
+    ctx.moveTo(t.x + 8, t.y + 14 + i * (t.h - 14) / 4);
+    ctx.quadraticCurveTo(cx, t.y + 20 + i * (t.h - 14) / 4, t.x + t.w - 8, t.y + 14 + i * (t.h - 14) / 4);
+    ctx.stroke();
+  }
+  // Boca oscura del tronco (por ahí entra Pou).
+  const mg = ctx.createRadialGradient(cx - 6, t.y + t.h * 0.55, 4, cx, t.y + t.h * 0.58, 34);
+  mg.addColorStop(0, '#120a04'); mg.addColorStop(0.8, '#2a1808'); mg.addColorStop(1, '#4a2c10');
+  ctx.fillStyle = mg;
+  ctx.beginPath(); ctx.ellipse(cx, t.y + t.h * 0.58, 30, 34, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#c89a5a'; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.ellipse(cx, t.y + t.h * 0.58, 33, 37, 0, 0, 7); ctx.stroke();
+  ctx.strokeStyle = 'rgba(200,154,90,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(cx, t.y + t.h * 0.58, 40, 43, 0, 0, 7); ctx.stroke();
+  // Hojas que se mecen encima (movimiento secundario).
+  const sway = REDUCED_MOTION ? 0 : Math.sin(elapsed * 2.1) * 3;
+  ctx.fillStyle = '#3d9e4d';
+  for (const [lx, ly, r] of [[-34, 6, 17], [0, -4, 21], [34, 6, 17]]) {
+    ctx.beginPath(); ctx.arc(cx + lx + sway, t.y + ly, r, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  ctx.beginPath(); ctx.arc(cx - 6 + sway, t.y - 10, 9, 0, 7); ctx.fill();
+  // Letrero: siguiente pantalla.
+  ctx.fillStyle = '#8a5a2b'; ctx.strokeStyle = '#4a2c10'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(cx - 52, t.y - 52, 104, 26, 8); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff8e2'; ctx.font = 'bold 14px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SIGUIENTE →', cx, t.y - 34);
+  ctx.textAlign = 'left';
+}
 function drawHouse(hx, platY) {
   // Casita pseudo-3D: pared lateral en sombra, frente crema con luz,
   // tejado rojo con dos aguas y volumen, chimenea, puerta hundida
@@ -3954,6 +4115,7 @@ function draw() {
     regreso3dSnap.squashT = squashT; regreso3dSnap.walkPhase = walkPhase;
     regreso3dSnap.deflateT = deflateT; regreso3dSnap.celebrating = celebrating;
     regreso3dSnap.trauma = trauma; regreso3dSnap.particles = particles;
+    regreso3dSnap.screen = world.screenIndex || 0;
     regreso3dSnap.reducedMotion = REDUCED_MOTION;
     if (window.Regreso3D.render(regreso3dSnap)) {
       const badge = $('globo-badge');
@@ -3997,7 +4159,8 @@ function draw() {
   for (const cp of (world.checkpoints || [])) drawCheckpoint(cp);
   drawSpikes();
   drawButton();
-  drawHouse(world.house.x, world.house.platY);
+  if (world.trunk) drawTrunk(world.trunk);
+  if (world.house) drawHouse(world.house.x, world.house.platY);
   drawGate();
   drawPlayerShadow();
   drawPou();
@@ -4432,6 +4595,8 @@ window.POU_TEST = {
   get celebrating() { return celebrating; },
   get pendingSpawn() { return pendingSpawn; },
   get respawnPoint() { return world && world.respawn ? { ...world.respawn } : null; },
-  updateStarHud,
+  updateStarHud, applyScreen,
+  get screenIndex() { return world ? (world.screenIndex || 0) : 0; },
+  get screenCount() { return world ? (world.screenCount || 1) : 1; },
 };
 })();

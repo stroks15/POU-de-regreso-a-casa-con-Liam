@@ -195,9 +195,10 @@ let geometryOk = true, weightOk = true, colorOk = true;
 for (const mode of ['normal', 'kids', 'adult']) {
   for (let n = 1; n <= 24; n++) {
     const lv = T.buildLevel(n, mode);
+    const fin = lv.screens ? lv.screens[lv.screens.length - 1] : lv;
     const spawn = { x: lv.spawn.x, y: lv.spawn.y, w: 40, h: 52 };
-    const door = T.doorRect(lv);
-    for (const p of lv.plats) {
+    const door = T.doorRect(fin);
+    for (const p of fin.plats) {
       const r = { x: p[0], y: p[1], w: p[2], h: p[3] };
       if (intersects(spawn, r)) { geometryOk = false; console.log('    spawn incrustado', mode, n); }
       // La puerta se apoya sobre su plataforma: no debe estar dentro de ninguna.
@@ -205,10 +206,10 @@ for (const mode of ['normal', 'kids', 'adult']) {
         geometryOk = false; console.log('    puerta incrustada', mode, n);
       }
     }
-    if (lv.button) {
-      const hasWeight = lv.boxes.some(b => !b.hanging) || lv.rocks.length > 0 || lv.enemies.length > 0;
+    if (fin.button) {
+      const hasWeight = fin.boxes.some(b => !b.hanging) || fin.rocks.length > 0 || fin.enemies.length > 0;
       if (!hasWeight) { weightOk = false; console.log('    sin peso para el botón', mode, n); }
-      if (!lv.gate || lv.button.color !== lv.gate.color) { colorOk = false; console.log('    color distinto', mode, n); }
+      if (!fin.gate || fin.button.color !== fin.gate.color) { colorOk = false; console.log('    color distinto', mode, n); }
     }
     if (mode === 'kids' && (lv.button || lv.gate || lv.spikes.length)) {
       geometryOk = false; console.log('    kids con peligros', n);
@@ -225,7 +226,8 @@ check('botón y compuerta del mismo color siempre', colorOk);
    peso); comprueba que la geometría permite llegar a la puerta. */
 section('Alcanzabilidad de la casa con bases sólidas (BFS)');
 function reachable(n, mode) {
-  const lv = T.buildLevel(n, mode);
+  const bruto = T.buildLevel(n, mode);
+  const lv = bruto.screens ? bruto.screens[bruto.screens.length - 1] : bruto;
   const solids = lv.plats.map(p => ({ x: p[0], y: p[1], w: p[2], h: p[3] }))
     .concat((lv.ceilings || []).map(c => ({ x: c[0], y: c[1], w: c[2], h: c[3] })))
     .concat((lv.planks || []).map(p => ({ x: p.x, y: p.y, w: p.w, h: p.h })));
@@ -489,9 +491,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 2.2.0 en package.json', pkg.version === '2.2.0', pkg.version);
+check('versión 2.3.0 en package.json', pkg.version === '2.3.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 2.2.0 visible en pantallas', indexHtml3d.includes('v2.2.0') && !indexHtml3d.includes('v2.1.0'));
+check('versión 2.3.0 visible en pantallas', indexHtml3d.includes('v2.3.0') && !indexHtml3d.includes('v2.2.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -678,7 +680,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v2.2.0'));
+  indexHtml3d.includes('v2.3.0'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -696,7 +698,7 @@ for (const mode of ['normal', 'kids', 'adult']) {
       [d.ruedas, w.wheels.length], [d.pinchos, w.spikes.length],
       [d.estrellas, w.stars.length], [d.resortes, w.springs.length],
       [d.checkpoints, w.checkpoints.length], [d.boton, w.button ? 1 : 0],
-      [d.compuerta, w.gate ? 1 : 0], [d.casa, 1]];
+      [d.compuerta, w.gate ? 1 : 0], [d.casa, w.house ? 1 : 0], [d.tronco, w.trunk ? 1 : 0]];
     if (!pairs.every(([a, b]) => a === b)) { okAll = false; detail = 'nivel ' + n; break; }
   }
   check('24 niveles mapean completos a la escena 3D (' + mode + ')', okAll, detail);
@@ -881,9 +883,9 @@ for (let n = 1; n <= 24; n++) {
   const k = T.buildLevel(n, 'kids'), no = T.buildLevel(n, 'normal'), ad = T.buildLevel(n, 'adult');
   if (firmaNivel(k) === firmaNivel(no) || firmaNivel(k) === firmaNivel(ad) ||
       firmaNivel(no) === firmaNivel(ad)) { distintosOk = false; console.log('    nivel no distinto', n); }
-  if (!no.enemies.length || !ad.enemies.length) enemigosOk = false;
+  if (!no.enemies.length || !(ad.screens || [ad]).every(sc => sc.enemies.length)) enemigosOk = false;
   no.enemies.forEach(e => tiposNormal.add(e.kind || 'jabali'));
-  ad.enemies.forEach(e => tiposAdulto.add(e.kind || 'jabali'));
+  (ad.screens || [ad]).forEach(sc => sc.enemies.forEach(e => tiposAdulto.add(e.kind || 'jabali')));
   if (k.enemies.length && n < 12) kidsLimpio = false; // Kids conserva lo suyo
 }
 check('los 24 niveles son distintos entre Kids, Normal y Adulto', distintosOk);
@@ -894,12 +896,13 @@ check('tipos de enemigo en Normal: jabalí, saltador, volador, pinchos, persegui
 check('tipos de enemigo en Adulto con jefe de mundo',
   ['saltador', 'volador', 'pinchos', 'perseguidor', 'jefe'].every(t => tiposAdulto.has(t)),
   [...tiposAdulto].join(','));
+const pantallaFinal = lv => lv.screens ? lv.screens[lv.screens.length - 1] : lv;
 check('jefe al cerrar mundos: Normal 12/24 y Adulto 6/12/18/24',
   T.buildLevel(12, 'normal').enemies.some(e => e.kind === 'jefe') &&
   T.buildLevel(24, 'normal').enemies.some(e => e.kind === 'jefe') &&
-  [6, 12, 18, 24].every(n => T.buildLevel(n, 'adult').enemies.some(e => e.kind === 'jefe')));
+  [6, 12, 18, 24].every(n => pantallaFinal(T.buildLevel(n, 'adult')).enemies.some(e => e.kind === 'jefe')));
 check('Adulto exige lógica y flotar preciso (botón y corredor de pinchos)',
-  [1, 3, 5].every(n => !!T.buildLevel(n, 'adult').button) &&
+  [1, 3, 5].every(n => !!pantallaFinal(T.buildLevel(n, 'adult')).button) &&
   T.buildLevel(2, 'adult').ceilings.length > 0 && T.buildLevel(2, 'adult').spikes[0].w >= 400);
 // Movimiento de cada tipo de enemigo.
 function mueveEnemigo(kind) {
@@ -989,6 +992,61 @@ V3b.save();
 const guardadoTorre = JSON.parse(storage.get('pou-venganza-progress'));
 check('la Torre no sobrescribe el guardado principal',
   guardadoTorre.day === 1 && Math.abs(guardadoTorre.player.x - 1.5) < 0.01);
+
+/* ---------- v2.3.0: Adulto multi-pantalla con tronco hueco ---------- */
+section('v2.3.0: Adulto multi-pantalla, tronco y casa al final');
+const multi = [5, 6, 11, 12, 17, 18, 23, 24];
+check('8 niveles Adulto multi-pantalla (2 pantallas; jefes de mundo 3)',
+  multi.every(n => {
+    const lv = T.buildLevel(n, 'adult');
+    return lv.screens && lv.screenCount === (n % 6 === 0 ? 3 : 2) &&
+      lv.screens.length === lv.screenCount;
+  }));
+check('Kids y Normal sin multi-pantalla; resto de Adulto de una pantalla',
+  [1, 5, 6, 12, 24].every(n => !T.buildLevel(n, 'kids').screens && !T.buildLevel(n, 'normal').screens) &&
+  [1, 2, 3, 4, 7, 8, 13, 19].every(n => !T.buildLevel(n, 'adult').screens));
+check('la casa solo está en la última pantalla y el tronco en las previas',
+  multi.every(n => {
+    const lv = T.buildLevel(n, 'adult');
+    return lv.screens.slice(0, -1).every(sc => !sc.house && !!sc.trunk) &&
+      !!lv.screens[lv.screens.length - 1].house && !lv.screens[lv.screens.length - 1].trunk;
+  }));
+check('cada pantalla previa tiene obstáculos y enemigos propios',
+  multi.every(n => T.buildLevel(n, 'adult').screens.slice(0, -1)
+    .every(sc => sc.enemies.length >= 1 && (sc.spikes.length >= 1))));
+check('describeLevel cuenta tronco y pantallas para el 3D',
+  (() => { const d = R3.describeLevel(T.buildLevel(6, 'adult'));
+    return d.tronco === 1 && d.casa === 0 && d.pantallas === 3; })());
+// Recorrido completo: tronco -> tronco -> casa, desbloqueo solo Adulto.
+storage.set('pou-progress', JSON.stringify({ version: 3,
+  unlockedByMode: { kids: 9, normal: 9, adult: 6 },
+  starsByMode: { kids: [], normal: [], adult: [] }, levelStars: [] }));
+T.loadProgress();
+T.setGameMode('adult'); T.startLevel(5); T.setRunning(true); // nivel 6, 3 pantallas
+check('nivel 6 Adulto empieza en pantalla 1 de 3 sin casa',
+  T.screenIndex === 0 && T.screenCount === 3 && !T.world.house && !!T.world.trunk);
+T.player.x = T.world.trunk.x + 30; T.player.y = T.world.trunk.y + 30; run(0.1);
+check('entrar por el tronco lleva a la pantalla 2 con obstáculos nuevos',
+  T.screenIndex === 1 && !T.world.house && !!T.world.trunk && T.player.x < 200);
+T.player.x = T.world.trunk.x + 30; T.player.y = T.world.trunk.y + 30; run(0.1);
+check('segundo tronco lleva a la última pantalla, donde está la casa',
+  T.screenIndex === 2 && !!T.world.house && !T.world.trunk);
+// Morir en la última pantalla reinicia esa pantalla, no el nivel.
+T.player.x = 300; T.player.y = 580; T.burstBalloon();
+check('reventar guarda la pantalla actual para el reintento',
+  T.pendingSpawn && T.pendingSpawn.screen === 2);
+T.startLevel(5); T.setRunning(true);
+check('el reintento vuelve a la pantalla 3, no a la 1', T.screenIndex === 2);
+const door6 = T.doorTriggerRect(T.world);
+T.player.x = door6.x; T.player.y = door6.y; run(0.2);
+check('llegar a la casa completa y desbloquea solo en Adulto',
+  T.state === 'levelComplete' && T.unlockedByMode.adult === 7 &&
+  T.unlockedByMode.kids === 9 && T.unlockedByMode.normal === 9,
+  JSON.stringify(T.unlockedByMode));
+const regreso230 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+check('tronco 3D con hojas que se mecen y bandera que ondea',
+  regreso230.includes('trunkMesh') && regreso230.includes('leaves.rotation') &&
+  regreso230.includes('flag.rotation.y'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

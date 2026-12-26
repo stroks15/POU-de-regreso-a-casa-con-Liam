@@ -1,4 +1,4 @@
-# Biblia de personajes 3D (v2.2.0)
+# Biblia de personajes 3D (v2.3.0)
 
 Referencia de Edgar (imagen «POU 3D» compartida el 2026-12-25): Pou color
 piel/durazno claro, cuerpo redondeado tipo gota/papa más ancho abajo, ojos

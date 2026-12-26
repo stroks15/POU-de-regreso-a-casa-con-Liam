@@ -47,6 +47,8 @@
       boton: world.button ? 1 : 0,
       compuerta: world.gate ? 1 : 0,
       casa: world.house ? 1 : 0,
+      tronco: world.trunk ? 1 : 0,
+      pantallas: world.screenCount || 1,
       puentesMadera: n(world.wood),
     };
   }
@@ -396,6 +398,58 @@
     var g = new THREE.Group();
     g.add(halo); g.add(m);
     g.userData.star = m;
+    return g;
+  }
+
+  // Tronco hueco multi-pantalla (v2.3.0): cilindro tumbado con
+  // boca oscura y anillos, hojas que se mecen y letrero. Pou entra
+  // por la boca y aparece en la siguiente pantalla (lógica en
+  // game.js); aquí solo se dibuja.
+  function trunkMesh(t) {
+    var g = new THREE.Group();
+    var cx = X(t.x + t.w / 2), baseY = Y(t.y + t.h);
+    var body = mesh(new THREE.CylinderGeometry(t.h * 0.46, t.h * 0.5, t.w, 20),
+      repeatMat(MAT.wood, 2, 1), cx, baseY + t.h * 0.46, -34);
+    body.rotation.z = Math.PI / 2;
+    body.castShadow = true; body.receiveShadow = true;
+    g.add(body);
+    // Boca oscura con anillos de madera clara.
+    var mouth = mesh(new THREE.CircleGeometry(31, 24),
+      new THREE.MeshBasicMaterial({ color: 0x140b04 }), cx, baseY + 40, 14);
+    g.add(mouth);
+    [34, 41].forEach(function (r, i) {
+      var ring = mesh(new THREE.TorusGeometry(r, i ? 2.4 : 4, 8, 28),
+        std2(i ? 0xa9743f : 0xc89a5a), cx, baseY + 40, 15);
+      g.add(ring);
+    });
+    // Raíces y hojas encima (se mecen: movimiento secundario).
+    [-44, 44].forEach(function (dx) {
+      var root = mesh(GEO.cone, MAT.trunk, cx + dx, baseY + 8, -6, 13, 26, 13);
+      root.rotation.z = dx < 0 ? 0.7 : -0.7;
+      g.add(root);
+    });
+    var leaves = new THREE.Group();
+    [[-36, 96, 20], [0, 108, 25], [36, 96, 20]].forEach(function (cfg) {
+      var leaf = mesh(GEO.sphereLow, MAT.leaf, cfg[0], cfg[1], -18, cfg[2], cfg[2] * 0.8, cfg[2] * 0.85);
+      leaf.castShadow = true;
+      leaves.add(leaf);
+    });
+    leaves.position.set(cx, baseY, 0);
+    g.add(leaves);
+    // Letrero de madera con flecha hacia la siguiente pantalla.
+    var sign = new THREE.Group();
+    var board = texturedBox(112, 27, 6, MAT.wood);
+    sign.add(board);
+    var arrowShape = new THREE.Shape();
+    arrowShape.moveTo(-26, -5); arrowShape.lineTo(8, -5); arrowShape.lineTo(8, -13);
+    arrowShape.lineTo(30, 0); arrowShape.lineTo(8, 13); arrowShape.lineTo(8, 5);
+    arrowShape.lineTo(-26, 5); arrowShape.closePath();
+    var arrow = new THREE.Mesh(new THREE.ExtrudeGeometry(arrowShape, { depth: 3, bevelEnabled: false }), MAT.cream);
+    arrow.position.z = 3;
+    sign.add(arrow);
+    sign.position.set(cx, baseY + t.h + 42, 6);
+    g.add(sign);
+    g.userData = { leaves: leaves, sign: sign, baseSignY: baseY + t.h + 42 };
     return g;
   }
 
@@ -838,7 +892,7 @@
     dyn = {
       bg: bg, boxes: [], rocks: [], enemies: [], moving: [], stars: [],
       springs: [], checkpoints: [], fans: [], wheels: [], hazardStars: [],
-      gate: null, button: null, house: null, pou: null, particles: null,
+      gate: null, button: null, house: null, trunk: null, pou: null, particles: null,
     };
 
     var woodSet = world.wood || [];
@@ -1072,6 +1126,7 @@
       g.add(flag);
       g.position.set(X(cp.x + cp.w / 2), Y(cp.baseY || (cp.y + cp.h)), -4);
       g.userData.flagMat = flagMat;
+      g.userData.flag = flag;
       scene.add(g);
       dyn.checkpoints.push(g);
     });
@@ -1079,8 +1134,14 @@
       dyn.button = buttonMesh(world.button);
       scene.add(dyn.button);
     }
-    dyn.house = houseMesh(world.house);
-    scene.add(dyn.house);
+    if (world.trunk) {
+      dyn.trunk = trunkMesh(world.trunk);
+      scene.add(dyn.trunk);
+    }
+    if (world.house) {
+      dyn.house = houseMesh(world.house);
+      scene.add(dyn.house);
+    }
     if (world.gate) {
       dyn.gate = gateMesh(world.gate);
       scene.add(dyn.gate);
@@ -1111,7 +1172,7 @@
     dyn.pou = pouMesh();
     scene.add(dyn.pou);
     builtFor = world;
-    builtKey = snap.level + ':' + snap.mode;
+    builtKey = snap.level + ':' + snap.mode + ':' + (snap.screen || 0);
   }
 
   function disposeScene() {
@@ -1204,7 +1265,8 @@
       // Escala 22: las pezuñas (y local -1,22) quedan justo en la
       // base de su hitbox de 40px de alto.
       m.position.set(X(en.x + en.w / 2), Y(en.y + en.h / 2) + (en.kind === 'jefe' ? 2 : 7), 2);
-      var dir = Math.cos(t * en.speed + (en.phase || 0)) >= 0 ? 1 : -1;
+      var dir = en.face ? (en.face >= 0 ? 1 : -1)
+        : (Math.cos(t * en.speed + (en.phase || 0)) >= 0 ? 1 : -1);
       m.rotation.y = dir > 0 ? 0 : Math.PI;
       var mu = m.userData;
       if (mu._prevX === undefined) { mu._prevX = en.x; mu._gait = en.phase || 0; }
@@ -1244,8 +1306,21 @@
     });
     (world.checkpoints || []).forEach(function (cp, i) {
       var m = dyn.checkpoints[i];
-      if (m) m.userData.flagMat.color.set(cp.active ? 0x3d9e4d : 0xb9c4cc).convertSRGBToLinear();
+      if (!m) return;
+      m.userData.flagMat.color.set(cp.active ? 0x3d9e4d : 0xb9c4cc).convertSRGBToLinear();
+      // La bandera ondea (secundario) y más fuerte si está activa.
+      if (m.userData.flag) {
+        m.userData.flag.rotation.y = reduced ? 0
+          : Math.sin(t * (cp.active ? 7 : 4) + i * 1.9) * (cp.active ? 0.42 : 0.26);
+      }
     });
+    if (dyn.trunk) {
+      // Hojas del tronco meciéndose y letrero balanceándose.
+      dyn.trunk.userData.leaves.rotation.z = reduced ? 0 : Math.sin(t * 1.9) * 0.045;
+      dyn.trunk.userData.sign.position.y = dyn.trunk.userData.baseSignY +
+        (reduced ? 0 : Math.sin(t * 2.3) * 2.4);
+      dyn.trunk.userData.sign.rotation.z = reduced ? 0 : Math.sin(t * 1.7) * 0.03;
+    }
     dyn.fans.forEach(function (f) {
       f.userData.blades.rotation.z = reduced ? 0.6 : -t * 9;
       if (f.userData.chevrons) {
@@ -1410,7 +1485,7 @@
       if (!renderer && !initRenderer()) { failed = true; return false; }
       wrap.classList.remove('hidden');
       resize();
-      if (builtFor !== snap.world || builtKey !== snap.level + ':' + snap.mode) {
+      if (builtFor !== snap.world || builtKey !== snap.level + ':' + snap.mode + ':' + (snap.screen || 0)) {
         buildScene(snap);
         // Precompila shaders/materiales al entrar al nivel (r128:
         // renderer.compile; compileAsync llegó en r158) para que el
