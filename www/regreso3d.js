@@ -519,6 +519,60 @@
     return g;
   }
 
+  /* Enemigos nuevos estilo Red Ball 4 / Mario (v2.2.0), cada uno
+     con diseño y color propio sobre la familia Pou 3D:
+     saltador verde con resorte, volador morado con alas, pinchos
+     gris metálico, perseguidor rojo con gorra y jefe marrón con
+     cuernos a lo grande. */
+  var ENEMY_STYLE = {
+    saltador: { id: 'poucito', color: 0x58b368, scale: 20 },
+    volador: { id: 'poucito', color: 0x8a5fc0, scale: 20 },
+    pinchos: { id: 'poucito', color: 0x7d8b96, scale: 20 },
+    perseguidor: { id: 'poucito', color: 0xd94f3d, scale: 21 },
+    jefe: { id: 'jefe', color: 0x77482f, scale: 34 },
+  };
+  function enemyMesh(en) {
+    var kind = (en && en.kind) || 'jabali';
+    if (kind === 'jabali' || !ENEMY_STYLE[kind]) return boarMesh();
+    var st = ENEMY_STYLE[kind];
+    var g = window.Personajes3D.crear(THREE, st.id, {
+      origen: 'centro', color: st.color,
+      mat: function (color) { return std2(color); },
+    });
+    var inner = g.userData.inner;
+    if (kind === 'saltador') {
+      var coil = mesh(GEO.cylinder, std2(0xe33d1e), 0, -1.25, 0, 0.34, 0.4, 0.34);
+      inner.add(coil);
+      var pad = mesh(GEO.box, std2(0xffd23f), 0, -1.48, 0, 0.85, 0.12, 0.6);
+      inner.add(pad);
+    } else if (kind === 'volador') {
+      g.userData.wings = [];
+      [-1, 1].forEach(function (sx) {
+        var pivot = new THREE.Group();
+        pivot.position.set(sx * 0.72, 0.32, -0.1);
+        var wing = mesh(GEO.sphereLow, std2(0xc9a8f2), sx * 0.55, 0.08, 0, 0.62, 0.16, 0.34, pivot);
+        wing.rotation.z = sx * 0.35;
+        inner.add(pivot);
+        g.userData.wings.push({ pivot: pivot, sx: sx });
+      });
+    } else if (kind === 'pinchos') {
+      for (var i = 0; i < 9; i++) {
+        var a = (i / 9) * Math.PI * 2;
+        var spike = mesh(GEO.cone, std2(0xd7e1e8), Math.cos(a) * 0.92, Math.sin(a) * 0.92, 0, 0.17, 0.5, 0.17);
+        spike.rotation.z = a - Math.PI / 2;
+        inner.add(spike);
+      }
+    } else if (kind === 'perseguidor') {
+      var cap = mesh(GEO.sphereLow, std2(0x2a4d8f), 0, 0.86, 0.1, 0.52, 0.3, 0.52);
+      inner.add(cap);
+      var brim = mesh(GEO.box, std2(0x2a4d8f), 0, 0.74, 0.62, 0.7, 0.08, 0.42);
+      inner.add(brim);
+    }
+    g.scale.setScalar(st.scale);
+    g.userData.kind = kind;
+    return g;
+  }
+
   function fanMesh(f) {
     var g = new THREE.Group();
     var cx = X(f.x + f.w / 2), cy = Y(f.y + f.h / 2);
@@ -896,8 +950,8 @@
       scene.add(m);
       dyn.rocks.push(m);
     });
-    (world.enemies || []).forEach(function () {
-      var m = boarMesh();
+    (world.enemies || []).forEach(function (en) {
+      var m = enemyMesh(en);
       scene.add(m);
       dyn.enemies.push(m);
     });
@@ -1149,7 +1203,7 @@
       if (!m) return;
       // Escala 22: las pezuñas (y local -1,22) quedan justo en la
       // base de su hitbox de 40px de alto.
-      m.position.set(X(en.x + en.w / 2), Y(en.y + en.h / 2) + 7, 2);
+      m.position.set(X(en.x + en.w / 2), Y(en.y + en.h / 2) + (en.kind === 'jefe' ? 2 : 7), 2);
       var dir = Math.cos(t * en.speed + (en.phase || 0)) >= 0 ? 1 : -1;
       m.rotation.y = dir > 0 ? 0 : Math.PI;
       var mu = m.userData;
@@ -1158,8 +1212,13 @@
       mu._prevX = en.x;
       var cerca = player && Math.abs((player.x + player.w / 2) - (en.x + en.w / 2)) < 170
         && Math.abs((player.y + player.h / 2) - (en.y + en.h / 2)) < 90;
+      if (mu.wings) mu.wings.forEach(function (w) {
+        w.pivot.rotation.z = w.sx * (reduced ? 0.3 : Math.sin(t * 18 + (en.phase || 0)) * 0.65);
+      });
+      if (en.kind === 'pinchos' && mu.inner) mu.inner.rotation.z = reduced ? 0 : -en.x / 26;
       window.Personajes3D.animar(m, t, {
-        walk: 1, phase: en.phase || 0, gaitPhase: mu._gait,
+        walk: en.kind === 'volador' ? 0 : 1, phase: en.phase || 0, gaitPhase: mu._gait,
+        armsUp: en.kind === 'saltador', scary: en.kind === 'jefe' || en.kind === 'perseguidor',
         reducedMotion: reduced, origenCentro: true,
         reaccion: cerca ? 'enojo' : null,
         lookX: cerca && player ? ((player.x > en.x) === (dir > 0) ? 0.035 : -0.035) : 0,
@@ -1311,11 +1370,12 @@
         reducedMotion: reduced,
         origenCentro: true,
         float: !!snap.floatMode,
-        hideFeet: !!snap.floatMode,
+        hideFeet: false, // inflado: piecitos colgando como la imagen
+        inflado: snap.floatMode ? 1 : 0,
         squash: squash * 0.06 + deflate * 0.1 - stretch * 0.35,
         reaccion: snap.celebrating ? 'alegria'
           : (snap.trauma || 0) > 0.45 || deflate > 0.55 ? 'susto' : null,
-        mouthOpen: (snap.floatMode && squash > 0.35) || snap.celebrating,
+        mouthOpen: !!snap.floatMode || snap.celebrating, // boca en D al inflarse
         lookX: Math.max(-0.07, Math.min(0.07, player.vx / 2600)),
         lookY: Math.max(-0.06, Math.min(0.06, -player.vy / 5200)),
       });

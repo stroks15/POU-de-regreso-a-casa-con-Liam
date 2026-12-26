@@ -442,16 +442,38 @@ function migrateSave(p) {
       for (const k of Object.keys(st.flags)) st.flags[k] = !!p.flags[k];
     }
     st.ending = typeof p.ending === 'string' ? p.ending : null;
+    // Posición exacta guardada (v2.2.0): continuar te deja donde
+    // estabas, no de vuelta en la sala.
+    if (p.player && Number.isFinite(p.player.x) && Number.isFinite(p.player.z)) {
+      st.player = { x: clamp(p.player.x, BOUNDS.minX + 0.4, BOUNDS.maxX - 0.4),
+        z: clamp(p.player.z, BOUNDS.minZ + 0.4, BOUNDS.maxZ - 0.4),
+        yaw: Number.isFinite(p.player.yaw) ? p.player.yaw : Math.PI,
+        pitch: clamp(Number(p.player.pitch) || 0, -0.9, 0.9) };
+      st._posGuardada = true;
+    }
+    for (const pet of ['bou', 'poulina', 'giant']) {
+      if (p[pet] && Number.isFinite(p[pet].x) && Number.isFinite(p[pet].z)) {
+        st[pet] = { x: p[pet].x, z: p[pet].z };
+      }
+    }
     st.jealous = clamp(Number(p.jealous) || 0, 0, 100);
     st.unlockedDay = clamp(Number.isInteger(p.unlockedDay) ? p.unlockedDay : st.day, st.day, 2);
     const bt = Number(p.bestEscapeTime);
     st.bestEscapeTime = Number.isFinite(bt) && bt > 0 ? bt : null;
   }
+  const posGuardada = st._posGuardada ? { ...st.player } : null;
+  const actoresGuardados = { bou: { ...st.bou }, poulina: { ...st.poulina }, giant: { ...st.giant } };
   st.collected = Array.isArray(p.collected)
     ? p.collected.filter(id => Number.isInteger(id) && id >= 0 && id < COLLECTIBLES.length) : [];
   st.completed = !!p.completed;
   if (st.completed) st.unlockedDay = 2;
   placeActors(st);
+  if (posGuardada) {
+    st.player = posGuardada;
+    st.bou = actoresGuardados.bou; st.poulina = actoresGuardados.poulina;
+    st.giant = actoresGuardados.giant;
+  }
+  delete st._posGuardada;
   return st;
 }
 function placeActors(st) {
@@ -471,7 +493,17 @@ function loadSave() {
   if (!p) { try { p = parseSave(localStorage.getItem(SAVE_KEY + '-bak')); } catch (e) {} }
   return migrateSave(p);
 }
+/* Causa raíz del «no se guarda / Continuar no sirve» (v2.2.0):
+   solo se guardaba al completar una tarea, sin la posición, y ni
+   al salir ni al pausar ni al cerrar la app se guardaba nada; al
+   continuar volvías al inicio del paso en la sala y parecía que
+   el progreso se había perdido. Ahora: autoguardado cada 2 s
+   jugando, al pausar, al salir, al ocultar la app y al cerrarla,
+   con día, tarea, necesidades y posición exacta. La Torre nunca
+   pisa el guardado principal. */
+let lastAutoSave = 0;
 function save() {
+  if (towerMode) return; // la Torre no toca la partida principal
   try {
     const prev = localStorage.getItem(SAVE_KEY);
     if (prev && parseSave(prev)) localStorage.setItem(SAVE_KEY + '-bak', prev);
@@ -482,6 +514,9 @@ function save() {
       collected: S.collected, completed: S.completed, ending: S.ending,
       needs: S.needs, flags: S.flags, jealous: S.jealous, started: true,
       unlockedDay: S.unlockedDay, bestEscapeTime: S.bestEscapeTime,
+      player: { ...S.player }, bou: { ...S.bou },
+      poulina: { ...S.poulina }, giant: { ...S.giant },
+      savedAt: Date.now(),
     }));
   } catch (e) {}
 }
@@ -716,6 +751,10 @@ function followPet(pet, tx, tz, speed, dt, stopDist) {
 function update(dt) {
   if (screen !== 'playing') return;
   elapsed += dt;
+  if (active && !towerMode && elapsed - lastAutoSave >= 2) {
+    lastAutoSave = elapsed;
+    save(); // autoguardado: cerrar la app no pierde el progreso
+  }
   dialogueT += dt;
   if (dialogue.length && dialogueT > 4.2) { dialogue.shift(); dialogueT = 0; }
   // Necesidades bajan despacio; las tareas las restauran.
@@ -965,7 +1004,13 @@ function showPanels() {
   const hud = $('veng3d-hud');
   if (hud) hud.classList.toggle('hidden', screen !== 'playing');
   const cont = $('veng-continue-btn');
-  if (cont) cont.disabled = !loadSave();
+  if (cont) {
+    const guardado = loadSave();
+    cont.disabled = !guardado;
+    cont.textContent = guardado
+      ? '▶ CONTINUAR · Día ' + (guardado.day + 1) + ' · Tarea ' + (guardado.step + 1)
+      : '▶ CONTINUAR';
+  }
   [1, 2, 3].forEach(n => {
     const b = $('veng-day' + n + '-btn');
     if (b) { b.disabled = (n - 1) > S.unlockedDay; b.textContent = ((n - 1) > S.unlockedDay ? '🔒 ' : '') + 'DÍA ' + n; }
@@ -1894,6 +1939,7 @@ function disposeScene() {
   swingPivots = []; cloudGroup = null;
 }
 function exitToSelector() {
+  save(); // salir nunca pierde el progreso
   active = false;
   window.__VENG3D_ACTIVE = false;
   if (raf) cancelAnimationFrame(raf);
@@ -2023,7 +2069,7 @@ function setupInput() {
   bind('veng-continue-btn', () => { audio(); continueGame(); ambient(); });
   bind('veng-menu-exit-btn', exitToSelector);
   bind('veng-2d-btn', play2D);
-  bind('veng-pause-btn', () => { if (screen === 'playing') { screen = 'paused'; showPanels(); } });
+  bind('veng-pause-btn', () => { if (screen === 'playing') { screen = 'paused'; save(); showPanels(); } });
   bind('veng-resume-btn', () => { screen = 'playing'; showPanels(); });
   bind('veng-restart-btn', restartDay);
   bind('veng-pause-exit-btn', exitToSelector);
@@ -2066,8 +2112,13 @@ function setupInput() {
   });
   window.addEventListener('resize', resize);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && active && screen === 'playing') { screen = 'paused'; showPanels(); }
+    if (document.hidden && active) {
+      save(); // cerrar/minimizar la app no pierde el progreso
+      if (screen === 'playing') { screen = 'paused'; showPanels(); }
+    }
   });
+  window.addEventListener('pagehide', () => { if (active) save(); });
+  window.addEventListener('beforeunload', () => { if (active) save(); });
 }
 setupInput();
 /* Solo toma el control si Three.js cargó; si no, queda la versión 2D. */
@@ -2089,7 +2140,7 @@ function diagnostics() {
 window.VENGANZA3D_TEST = {
   diagnostics,
   start, newGame, continueGame, interact, interactStation, closeNote, startDay, disposeScene, fmtTime, startTower, shootTower, spawnTowerWave,
-  retryEscape, restartDay, update, loadSave, migrateSave, hitsWall, moveActor,
+  retryEscape, restartDay, update, loadSave, migrateSave, hitsWall, moveActor, save, exitToSelector,
   nextWaypoint, nearestInteract, distractGiant, finishEnding, secretReady,
   get state() {
     return { active, screen, day: S.day, step: S.step, carry: S.carry,

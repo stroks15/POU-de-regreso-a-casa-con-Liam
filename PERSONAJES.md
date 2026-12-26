@@ -1,4 +1,4 @@
-# Biblia de personajes 3D (v2.1.0)
+# Biblia de personajes 3D (v2.2.0)
 
 Referencia de Edgar (imagen «POU 3D» compartida el 2026-12-25): Pou color
 piel/durazno claro, cuerpo redondeado tipo gota/papa más ancho abajo, ojos
@@ -30,3 +30,12 @@ sin luces dinámicas extra).
 Reglas: ningún personaje cambia de color o rasgos entre juegos o días (la
 mutación de Bou/Poulina es la única excepción, por historia); todo texto en
 español; las colisiones, guardados y controles no dependen del modelo.
+
+## Pou inflado y enemigos de Regreso (v2.2.0)
+- **Pou inflado** (al flotar): como la imagen nueva de Edgar, cuerpo más redondo y grande, boca abierta grande marrón rojiza en forma de D, un bracito levantado saludando y luego ambos arriba, piecitos colgando; transición suave al inflarse/desinflarse.
+- **Jabalí naranja**: patrulla su tramo.
+- **Saltador verde**: salta con resorte amarillo.
+- **Volador morado**: alas que aletean, cuida el aire.
+- **Pinchos móviles grises**: bola metálica con pinchos que rueda rápido.
+- **Perseguidor rojo con gorra azul**: te sigue dentro de su tramo.
+- **Jefe Pou gigante marrón con cuernos**: custodia la casa al cerrar mundos.

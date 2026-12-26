@@ -19,7 +19,7 @@
   var BIBLIA = {
     pou: {
       nombre: 'Pou', color: 0xeb9f66, panza: null, mejillas: false,
-      rasgos: 'Durazno exacto de la referencia, ojos enormes pegados, boca en línea, sin accesorios.',
+      rasgos: 'Durazno exacto de la referencia, ojos enormes pegados, boca en línea y bracito levantado saludando; inflado (flotando) se redondea, abre la boca grande marrón rojiza en forma de D y levanta los brazos, como la imagen nueva de Edgar.',
       movimiento: 'Camina con brazos y pies en contramarcha, parpadea, respira, mira hacia donde va y abre la boca al apretarse.',
     },
     bou: {
@@ -219,7 +219,7 @@
     var bocaLinea = mesh(cyl, mat(0x4a2c1c, 0.6), 0, -0.28, 0.9, 0.026, 0.22, 0.022);
     bocaLinea.rotation.z = Math.PI / 2;
     parts.mouthLine = bocaLinea;
-    var bocaAbierta = mesh(sphere, mat(0x6e2a1a, 0.55), 0, -0.3, 0.86, 0.14, 0.17, 0.07);
+    var bocaAbierta = mesh(sphere, mat(0x5e150e, 0.55), 0, -0.3, 0.86, 0.14, 0.17, 0.07);
     bocaAbierta.visible = false;
     parts.mouthOpen = bocaAbierta;
     /* Dientes (mutación/jefe), ocultos hasta asustar. */
@@ -352,7 +352,7 @@
         lastT: t, lookX: 0, lookY: 0, walkBlend: 0, reac: 0, reacTipo: null,
         seed: (Math.abs(Math.sin(fase * 12.9898 + (u.id || '').length * 78.233)) * 43758.5453) % 1,
         nextBlink: t + 1.1, blinkStart: -9, doubleBlink: false,
-        bow: { a: 0, v: 0 }, sprout: { a: 0, v: 0 }, sproutX: { a: 0, v: 0 },
+        inflado: 0, bow: { a: 0, v: 0 }, sprout: { a: 0, v: 0 }, sproutX: { a: 0, v: 0 },
         tail: { a: 0, v: 0 }, earL: { a: 0, v: 0 }, earR: { a: 0, v: 0 },
       };
     }
@@ -404,6 +404,11 @@
     st.reac += (reacMeta - st.reac) * (1 - Math.exp(-dt * 11));
     var reac = st.reac, tipo = st.reacTipo;
     var susto = tipo === 'susto' ? reac : 0;
+    /* Versión INFLADA de la imagen nueva (flotar en Regreso):
+       transición suave 0..1, cuerpo más redondo y grande, boca
+       abierta grande en D, brazos arriba y pies colgando. */
+    st.inflado += (clamp01(opts.inflado || 0) - st.inflado) * (1 - Math.exp(-dt * 5.5));
+    var inflado = st.inflado;
     var alegria = tipo === 'alegria' ? reac : 0;
     var enojo = tipo === 'enojo' ? reac : 0;
 
@@ -412,7 +417,7 @@
         + (opts.squash || 0) + (opts.float && !quieto ? Math.sin(t * 4.2 + fase) * 0.02 - 0.03 : 0)
         - susto * 0.11 + enojo * 0.05
         + (alegria && !quieto ? Math.sin(t * 10 + fase) * 0.045 * alegria : 0);
-      u.body.scale.set(1 + squash, 1 - squash * 0.8, 0.9 + squash * 0.4);
+      u.body.scale.set((1 + squash) * (1 + inflado * 0.16), (1 - squash * 0.8) * (1 + inflado * 0.1), (0.9 + squash * 0.4) * (1 + inflado * 0.2));
       if (u.id === 'jabali') u.body.scale.set(1.05, 0.82 - squash, 0.74);
     }
     if (u.inner) {
@@ -478,7 +483,13 @@
       var gesto = (!quieto && !camina && a.sx > 0)
         ? Math.pow(Math.max(0, Math.sin(t * 0.37 + fase * 3)), 8) : 0;
       var balanceo, codo;
-      if (opts.armsUp || alegria > 0.4) {
+      if (inflado > 0.05) {
+        // Como la imagen: un bracito levantado saludando y el
+        // otro abierto; al inflarse del todo, ambos arriba.
+        var saluda = a.sx > 0 ? inflado : inflado * inflado;
+        balanceo = -2.7 * saluda + (quieto ? 0 : Math.sin(t * 6 + fase + a.sx * 2) * 0.22 * inflado);
+        codo = -0.3 - saluda * 0.25;
+      } else if (opts.armsUp || alegria > 0.4) {
         balanceo = -2.4 + (quieto ? 0 : Math.sin(t * 10 + fase + a.sx) * 0.28);
         codo = -0.35 + (quieto ? 0 : Math.sin(t * 10 + fase + a.sx * 2) * 0.3);
       } else if (susto > 0.3) {
@@ -497,7 +508,7 @@
           + (-(corre ? 0.75 : 0.4) - Math.max(0, -pie.z) * 0.35) * wb;
       }
       a.group.rotation.x = balanceo;
-      a.group.rotation.z = a.sx * ((opts.armsUp || alegria > 0.4) ? 0.9 : 0.3 + susto * 0.55 - enojo * 0.12);
+      a.group.rotation.z = a.sx * (inflado > 0.05 ? 0.3 : (opts.armsUp || alegria > 0.4) ? 0.9 : 0.3 + susto * 0.55 - enojo * 0.12);
       if (a.elbow) a.elbow.rotation.x = codo;
     });
     /* Pies: zancada con apoyo/balanceo; flotando patalean suave
@@ -508,7 +519,11 @@
       var z = pie.z * amp * wb;
       var lift = pie.lift * (corre ? 0.3 : 0.2) * wb;
       var pitch = pie.pitch * wb;
-      if (opts.float && !quieto) {
+      if (inflado > 0.05) {
+        z = 0.1 * inflado + (quieto ? 0 : Math.sin(t * 4.5 + fase + (f.sx > 0 ? 0 : Math.PI)) * 0.1 * inflado);
+        lift = -0.06 * inflado;
+        pitch = 0.35 * inflado;
+      } else if (opts.float && !quieto) {
         z = -0.14 + Math.sin(t * 5 + fase + (f.sx > 0 ? 0 : Math.PI)) * 0.13;
         lift = 0.05 + Math.cos(t * 5 + fase + (f.sx > 0 ? 0 : Math.PI)) * 0.05;
         pitch = 0.55;
@@ -534,7 +549,7 @@
       u.sprout.rotation.x = resorte(st.sproutX,
         quieto ? 0 : Math.cos(angulo) * 0.14 * wb + (opts.float ? -0.25 : 0), 70, 6, dt);
     }
-    var bocaAbierta = !!opts.mouthOpen || susto > 0.35 || alegria > 0.45;
+    var bocaAbierta = !!opts.mouthOpen || inflado > 0.25 || susto > 0.35 || alegria > 0.45;
     if (u.mouthLine) {
       u.mouthLine.visible = !bocaAbierta;
       u.mouthLine.scale.set(0.026, 0.22 * (1 + enojo * 0.5), 0.022);
@@ -545,7 +560,12 @@
       if (bocaAbierta) {
         var abre = quieto ? 1 : 0.85 + Math.sin(t * 6 + fase) * 0.18;
         var ancho = alegria > 0.45 ? 1.45 : susto > 0.35 ? 0.8 : 1;
-        u.mouthOpen.scale.set(0.14 * abre * ancho, 0.17 * abre * (susto > 0.35 ? 1.25 : 1), 0.07);
+        // Inflado: boca grande en forma de D marrón rojiza, como
+        // la imagen (más ancha que alta, centrada bajo los ojos).
+        u.mouthOpen.scale.set(0.14 * abre * ancho * (1 + inflado * 1.7),
+          0.17 * abre * (susto > 0.35 ? 1.25 : 1) * (1 + inflado * 0.35), 0.07);
+        u.mouthOpen.position.y = -0.3 - inflado * 0.04;
+        u.mouthOpen.position.z = 0.86 + inflado * 0.26; // delante del cuerpo redondeado
       }
     }
     if (u.teeth) u.teeth.visible = !!(opts.scary || u.spec.dientes);

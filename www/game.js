@@ -140,7 +140,22 @@ let score = SCORE_START;
 let totalScore = 0;
 let best = 0;
 try { const b0 = parseInt(localStorage.getItem('pou-best'), 10); if (Number.isFinite(b0) && b0 > 0) best = b0; } catch (e) {}
-let unlocked = 1;                // niveles desbloqueados (1..24)
+let unlocked = 1;                // compatibilidad: máximo de los tres modos
+/* Desbloqueo POR MODO (v2.2.0, pedido de Edgar): pasar un nivel en
+   Kids solo desbloquea en Kids; Normal y Adulto llevan su propio
+   progreso. Migración: el guardado viejo era compartido, así que
+   lo ya desbloqueado se concede a los tres modos (nadie pierde
+   niveles) y desde ahí cada modo avanza por separado. */
+let unlockedByMode = { kids: 1, normal: 1, adult: 1 };
+let starsByMode = {
+  kids: new Array(LEVEL_COUNT).fill(0),
+  normal: new Array(LEVEL_COUNT).fill(0),
+  adult: new Array(LEVEL_COUNT).fill(0),
+};
+function syncUnlockedCompat() {
+  unlocked = Math.max(unlockedByMode.kids, unlockedByMode.normal, unlockedByMode.adult);
+  levelStarsByLevel = starsByMode[gameMode] || starsByMode.normal;
+}
 let timePlayed = 0;
 let running = false, last = 0, frame = 0, elapsed = 0;
 let floatMode = false;
@@ -218,7 +233,9 @@ function updateModeLine() {
 let kidsTarget = null;
 let kidsPointerId = null;
 function setGameMode(mode) {
+  // (el cuerpo sigue abajo; aquí solo se anota el cambio de modo)
   gameMode = (mode === 'kids') ? 'kids' : (mode === 'adult') ? 'adult' : 'normal';
+  syncUnlockedCompat();
   try { localStorage.setItem('pou-mode', gameMode); } catch (e) {}
   applyGameMode();
 }
@@ -617,7 +634,7 @@ function setupKidsPointing() {
 // Antes de sobrescribir se copia el guardado anterior a
 // 'pou-progress-bak' y si el principal está corrupto se lee el
 // respaldo. Un guardado de una versión futura no se toca.
-const SAVE_VERSION = 2;
+const SAVE_VERSION = 3; // v3: desbloqueo y estrellas por modo
 let progressFromNewer = false;
 function parseProgress(raw) {
   if (!raw) return null;
@@ -641,22 +658,41 @@ function loadProgress() {
     progressFromNewer = true;
     return;
   }
-  if (Number.isInteger(p.unlocked)) unlocked = clamp(p.unlocked, 1, LEVEL_COUNT);
-  else if (Number.isInteger(p.current_level)) unlocked = clamp(p.current_level, 1, LEVEL_COUNT);
+  const legacyUnlocked = Number.isInteger(p.unlocked) ? clamp(p.unlocked, 1, LEVEL_COUNT)
+    : Number.isInteger(p.current_level) ? clamp(p.current_level, 1, LEVEL_COUNT) : 1;
+  if (p.unlockedByMode && typeof p.unlockedByMode === 'object') {
+    for (const m of ['kids', 'normal', 'adult']) {
+      unlockedByMode[m] = Number.isInteger(p.unlockedByMode[m])
+        ? clamp(p.unlockedByMode[m], 1, LEVEL_COUNT) : legacyUnlocked;
+    }
+  } else {
+    // Guardado compartido anterior: se concede a los tres modos.
+    unlockedByMode = { kids: legacyUnlocked, normal: legacyUnlocked, adult: legacyUnlocked };
+  }
   if (Number.isInteger(p.totalScore)) totalScore = Math.max(0, p.totalScore);
   if (Number.isInteger(p.best)) best = Math.max(best, p.best);
   else if (Number.isInteger(p.high_score)) best = Math.max(best, p.high_score);
   if (Number.isInteger(p.total_time_played)) timePlayed = Math.max(0, p.total_time_played);
-  if (Array.isArray(p.levelStars)) {
-    levelStarsByLevel = Array.from({ length: LEVEL_COUNT }, (_, i) =>
-      clamp(Number.isInteger(p.levelStars[i]) ? p.levelStars[i] : 0, 0, 3));
+  const cleanStars = arr => Array.from({ length: LEVEL_COUNT }, (_, i) =>
+    clamp(Array.isArray(arr) && Number.isInteger(arr[i]) ? arr[i] : 0, 0, 3));
+  if (p.starsByMode && typeof p.starsByMode === 'object') {
+    for (const m of ['kids', 'normal', 'adult']) starsByMode[m] = cleanStars(p.starsByMode[m]);
+  } else if (Array.isArray(p.levelStars)) {
+    const legacy = cleanStars(p.levelStars);
+    starsByMode = { kids: legacy.slice(), normal: legacy.slice(), adult: legacy.slice() };
   }
+  syncUnlockedCompat();
 }
 function saveProgress() {
   if (progressFromNewer) return; // no pisar un guardado más nuevo
+  syncUnlockedCompat();
   const data = {
     version: SAVE_VERSION,
-    unlocked, totalScore, best, levelStars: levelStarsByLevel.slice(),
+    unlocked, unlockedByMode: { ...unlockedByMode },
+    starsByMode: {
+      kids: starsByMode.kids.slice(), normal: starsByMode.normal.slice(), adult: starsByMode.adult.slice(),
+    },
+    totalScore, best, levelStars: levelStarsByLevel.slice(),
     level_index: level, current_level: unlocked,
     high_score: best, total_time_played: Math.floor(timePlayed),
   };
@@ -692,7 +728,9 @@ async function loadRemoteProgress() {
     const { data, error } = await sb.from('user_progress')
       .select('current_level,high_score,total_time_played').eq('user_id', user.id).maybeSingle();
     if (error || !data) return;
-    unlocked = Math.max(unlocked, clamp(data.current_level || 1, 1, LEVEL_COUNT));
+    const remote = clamp(data.current_level || 1, 1, LEVEL_COUNT);
+    for (const m of ['kids', 'normal', 'adult']) unlockedByMode[m] = Math.max(unlockedByMode[m], remote);
+    syncUnlockedCompat();
     best = Math.max(best, data.high_score || 0);
     timePlayed = Math.max(timePlayed, data.total_time_played || 0);
     saveProgress();
@@ -717,7 +755,7 @@ function updateGyroStatus() {
     return;
   }
   el.textContent = gyroAvailable
-    ? 'Giroscopio detectado ✓. Inclina el teléfono para moverte y flotar.'
+    ? 'Giroscopio detectado ✓. Solo sirve para flotar: inclina hacia adelante para inflarte, a los lados para dirigir la flotación y hacia atrás para bajar. Caminar es con botones.'
     : 'Giroscopio no detectado en este teléfono: se usan los botones.';
 }
 function setControlMode(mode) {
@@ -726,7 +764,7 @@ function setControlMode(mode) {
   try { localStorage.setItem('pou-control-mode', controlMode); } catch (e) {}
   applyControlMode();
   if (gyroActive() && state === 'playing') {
-    showToast('Giroscopio activo: inclina el teléfono para moverte y flotar');
+    showToast('Giroscopio activo: solo para flotar. Inclina hacia adelante para inflarte');
   }
 }
 // iOS pide permiso para el giroscopio dentro de un gesto del usuario.
@@ -821,6 +859,10 @@ function closeSettings() {
 function buildLevel(n, mode) {
   const kids = mode === 'kids';
   const adult = mode === 'adult';
+  // v2.2.0: Kids conserva sus niveles de siempre; Normal y Adulto
+  // tienen niveles TOTALMENTE distintos (diseños propios por modo,
+  // no recoloreos), generados por arquetipos con dificultad creciente.
+  if (!kids) return modeLevel(n, adult);
   const ground = [0, GROUND_Y, W, H - GROUND_Y];
   if (n === 1) {
     return {
@@ -873,6 +915,203 @@ function buildLevel(n, mode) {
   // (roca, enemigo, ventilador, rueda, estrella con pinchos) van
   // solo en normal y adulto. En Kids el mundo queda limpio.
   return handLevel(n, kids, adult);
+}
+/* ---------- Niveles propios por modo (v2.2.0) ----------
+   Kids conserva HAND_LEVELS. Normal y Adulto se construyen con
+   arquetipos DISTINTOS entre sí y de Kids (24 niveles cada uno,
+   4 mundos de 6): Normal sube la dificultad con fosos, elevadores,
+   ruedas y enemigos estilo Red Ball 4 / Mario; Adulto exige lógica
+   (caja/roca sobre el botón en orden, rutas) y flotar con precisión
+   entre pinchos y techos, con viento y aire limitado. La dificultad
+   crece por mundo: enemigos más rápidos, más pinchos y jefes al
+   cerrar los mundos 2 y 4 en Normal y cada mundo en Adulto. */
+function modeLevel(n, adult) {
+  const world = Math.floor((n - 1) / 6);       // 0..3
+  const idx = (n - 1) % 6;                     // arquetipo del mundo
+  const dif = world + idx / 6;                 // 0..~3,83
+  const spd = 0.8 + dif * 0.22;                // velocidad enemigos
+  const G = GROUND_Y;
+  const base = {
+    spawn: { x: 70, y: 580 }, plats: [], boxes: [], moving: [], ceilings: [],
+    spikes: [], button: null, gate: null, slopes: [], springs: [], stars: [],
+    checkpoints: [], wood: [], rocks: [], enemies: [], fans: [], wheels: [],
+    hazardStars: [], planks: [], respawn: null,
+    house: { x: 790, platY: 420 }, hint: '',
+  };
+  const enemy = (kind, x, y, range, extra) => Object.assign({
+    kind, x, y, baseY: y, w: kind === 'jefe' ? 76 : 44, h: kind === 'jefe' ? 66 : 40,
+    baseX: x, range, speed: spd * (kind === 'jefe' ? 0.8 : 1), phase: 0,
+    sight: 260 + world * 40, chaseSpeed: 82 + dif * 16,
+  }, extra || {});
+  const stars3 = (a, b, c) => [a, b, c].map(p => ({ x: p[0], y: p[1], taken: false }));
+  const gateFor = (house, button) => {
+    const door = doorRect({ house });
+    const colors = [
+      { main: '#ffb400', dark: '#8a5a00', light: '#ffd77c' },
+      { main: '#e33d1e', dark: '#7a1500', light: '#ff9a7a' },
+      { main: '#2aa9f2', dark: '#1a4d7a', light: '#7ed0f7' },
+      { main: '#8a4df2', dark: '#4a1a8a', light: '#c49aff' },
+    ];
+    const color = colors[n % colors.length];
+    return {
+      button: { x: button.x, y: button.y, w: 56, h: 8, pressed: false, color },
+      gate: { x: door.x - 6, y: door.y, w: door.w + 12, h: door.h, open: false, openT: 0, color },
+    };
+  };
+  const cp = (x, baseY) => ({ x, y: baseY - 48, w: 24, h: 48, baseY, active: false });
+
+  if (!adult) {
+    /* ===== NORMAL: diseños propios, dificultad mayor que Kids ===== */
+    if (idx === 0) { // Colinas y resortes con jabalí
+      base.plats = [[0, G, 960, 80], [180, 540, 150, 20], [400, 460, 150, 20], [660, 420, 260, 44]];
+      base.slopes = [{ x: 300, y: G - 40, w: 55, h: 40, dir: 1 }, { x: 355, y: G - 40, w: 55, h: 40, dir: -1 }];
+      base.springs = [{ x: 520, y: G - 16, w: 44, h: 16, anim: 0 }];
+      base.boxes = [{ x: 120, y: G - 44, w: 44, h: 44 }];
+      base.spikes = [{ x: 600, y: G - 16, w: 44 + world * 22, h: 16 }];
+      base.enemies = [enemy('jabali', 430, G - 40, 110)];
+      if (world >= 2) base.enemies.push(enemy('saltador', 700, G - 40, 70, { ampY: 95 }));
+      base.stars = stars3([240, 470], [530, 320], [700, 350]);
+      base.hint = 'NORMAL · Colinas: usa el resorte y cuidado con el jabalí que patrulla';
+    } else if (idx === 1) { // Fosos con pinchos y plataforma móvil
+      base.plats = [[0, G, 300, 80], [620, G, 340, 80], [300, 700, 320, 20],
+        [660, 420, 260, 44], [150, 520, 130, 20]];
+      base.moving = [{ x: 400, y: 500, w: 120, h: 18, axis: 'x', baseX: 400, ampX: 85, speed: 0.8 + world * 0.15, color: 'blue' }];
+      base.spikes = [{ x: 330, y: 684, w: 260, h: 16 }];
+      base.boxes = [{ x: 700, y: G - 44, w: 44, h: 44 }];
+      base.checkpoints = [cp(250, G)];
+      base.enemies = [enemy(world >= 1 ? 'saltador' : 'jabali', 760, G - 40, 80, { ampY: 100 })];
+      base.stars = stars3([200, 450], [455, 420], [700, 350]);
+      base.hint = 'NORMAL · Cruza el foso de pinchos en la plataforma móvil o flotando';
+    } else if (idx === 2) { // Elevadores y ventiladores con volador
+      base.plats = [[0, G, 960, 80], [660, 380, 260, 44], [180, 500, 140, 20], [430, 430, 140, 20]];
+      base.house = { x: 790, platY: 380 };
+      base.moving = [
+        { x: 330, y: 430, w: 110, h: 18, baseY: 430, amp: 70, speed: 0.9 + world * 0.15, color: 'yellow' },
+        { x: 580, y: 330, w: 110, h: 18, baseY: 330, amp: 45, speed: 1.0, color: 'orange' },
+      ];
+      base.fans = [{ x: 120, y: G - 56, w: 56, h: 56 }];
+      base.spikes = [{ x: 470, y: G - 16, w: 66 + world * 22, h: 16 }];
+      base.enemies = [enemy(world >= 1 ? 'volador' : 'jabali', 500, 300, 120, { ampY: 48 })];
+      if (world >= 3) base.enemies.push(enemy('jabali', 300, G - 40, 100));
+      base.stars = stars3([140, 330], [500, 360], [700, 310]);
+      base.hint = 'NORMAL · Elevadores y ventilador: el volador cuida el aire, calcula tu flotación';
+    } else if (idx === 3) { // Rueda giratoria y pinchos móviles
+      base.plats = [[0, G, 960, 80], [400, 320, 170, 44], [170, 520, 140, 20], [660, 520, 140, 20]];
+      base.house = { x: 485, platY: 320 };
+      base.wheels = [{ cx: 485, cy: 510, r: 78, len: 156, angle: 0, speed: 0.5 + world * 0.12 }];
+      base.boxes = [{ x: 120, y: G - 44, w: 44, h: 44 }, { x: 800, y: G - 44, w: 44, h: 44 }];
+      base.enemies = [enemy('pinchos', 300, G - 40, 130), enemy('jabali', 680, G - 40, 90)];
+      base.checkpoints = [cp(230, G)];
+      base.stars = stars3([230, 450], [485, 250], [720, 450]);
+      base.hint = 'NORMAL · La rueda te sube a la casa; los pinchos móviles no perdonan el suelo';
+    } else if (idx === 4) { // Botón y compuerta con perseguidor
+      base.plats = [[0, G, 960, 80], [660, 420, 260, 44], [220, 520, 140, 20], [440, 460, 140, 20]];
+      base.boxes = [{ x: 300, y: G - 44, w: 44, h: 44 }];
+      const g = gateFor(base.house, { x: 560, y: G - 8 });
+      base.button = g.button; base.gate = g.gate;
+      base.spikes = [{ x: 640, y: G - 16, w: 44, h: 16 }];
+      base.enemies = [enemy(world >= 2 ? 'perseguidor' : 'jabali', 460, G - 40, 120)];
+      base.checkpoints = [cp(180, G)];
+      base.stars = stars3([280, 450], [500, 390], [700, 350]);
+      base.hint = 'NORMAL · Empuja la caja sobre el botón para abrir la compuerta de la casa';
+    } else { // Cierre de mundo: combo y jefe en mundos 2 y 4
+      base.plats = [[0, G, 320, 80], [600, G, 360, 80], [320, 700, 280, 20],
+        [660, 400, 260, 44], [420, 520, 130, 20], [180, 460, 120, 20]];
+      base.house = { x: 790, platY: 400 };
+      base.moving = [{ x: 300, y: 380, w: 110, h: 18, axis: 'x', baseX: 300, ampX: 70, speed: 0.9, color: 'blue' }];
+      base.spikes = [{ x: 340, y: 684, w: 240, h: 16 }, { x: 640, y: G - 16, w: 44, h: 16 }];
+      base.boxes = [{ x: 840, y: G - 44, w: 44, h: 44 }];
+      base.checkpoints = [cp(250, G), cp(470, 520)];
+      const jefe = world === 1 || world === 3;
+      base.enemies = jefe
+        ? [enemy('jefe', 730, G - 66, 85), enemy('volador', 460, 330, 90, { ampY: 42 })]
+        : [enemy('perseguidor', 720, G - 40, 100), enemy('saltador', 460, 480, 55, { ampY: 80 })];
+      base.stars = stars3([230, 390], [475, 450], [700, 330]);
+      base.hint = jefe
+        ? 'NORMAL · ¡JEFE DE MUNDO! El Pou gigante custodia la casa: pasa cuando se aleje'
+        : 'NORMAL · Cierre de mundo: foso, perseguidor y saltador en un solo nivel';
+    }
+    return base;
+  }
+
+  /* ===== ADULTO: lógica, flotar preciso y la mayor dificultad ===== */
+  if (idx === 0) { // Lógica: caja en orden con túnel y perseguidor
+    base.plats = [[0, G, 960, 80], [660, 420, 260, 44], [240, 500, 140, 20], [460, 440, 140, 20]];
+    base.ceilings = [[150, 540, 150, 44]];
+    base.boxes = [{ x: 380, y: G - 44, w: 44, h: 44 }, { x: 820, y: G - 44, w: 44, h: 44 }];
+    const g = gateFor(base.house, { x: 580, y: G - 8 });
+    base.button = g.button; base.gate = g.gate;
+    base.spikes = [{ x: 660, y: G - 16, w: 66, h: 16 }];
+    base.enemies = [enemy('perseguidor', 480, G - 40, 130)];
+    if (world >= 2) base.enemies.push(enemy('pinchos', 260, G - 40, 90));
+    base.checkpoints = [cp(200, G)];
+    base.stars = stars3([300, 430], [520, 370], [700, 350]);
+    base.hint = 'ADULTO · Lógica: desinflado por el túnel, caja al botón y ojo con el perseguidor';
+  } else if (idx === 1) { // Flotar con precisión entre pinchos y techo
+    base.plats = [[0, G, 240, 80], [720, G, 240, 80], [240, 700, 480, 20], [660, 420, 260, 44]];
+    base.ceilings = [[240, 430, 480, 40]];
+    base.spikes = [{ x: 250, y: 684, w: 460, h: 16 }];
+    base.enemies = [enemy('volador', 480, 560, 150, { ampY: 34 })];
+    if (world >= 1) base.enemies.push(enemy('pinchos', 800, G - 40, 70));
+    base.checkpoints = [cp(190, G), cp(760, G)];
+    base.stars = stars3([360, 540], [480, 520], [700, 350]);
+    base.hint = 'ADULTO · Flota con precisión por el corredor: pinchos abajo, techo arriba y aire justo';
+  } else if (idx === 2) { // Roca, ventilador y orden de acciones
+    base.plats = [[0, G, 960, 80], [660, 420, 260, 44], [200, 480, 170, 20], [460, 400, 140, 20]];
+    base.rocks = [{ x: 280, y: 452, r: 28 }];
+    const g = gateFor(base.house, { x: 560, y: G - 8 });
+    base.button = g.button; base.gate = g.gate;
+    base.fans = [{ x: 120, y: G - 56, w: 56, h: 56 }];
+    base.spikes = [{ x: 640, y: G - 16, w: 88, h: 16 }];
+    base.enemies = [enemy('saltador', 470, G - 40, 90, { ampY: 110 }),
+      enemy('pinchos', 300, G - 40, 100)];
+    base.checkpoints = [cp(430, G)];
+    base.stars = stars3([140, 320], [520, 330], [700, 350]);
+    base.hint = 'ADULTO · Baja la roca y déjala sobre el botón; el ventilador ayuda, el saltador no';
+  } else if (idx === 3) { // Viento, fosos y voladores, casa al centro
+    base.plats = [[0, G, 280, 80], [680, G, 280, 80], [280, 700, 400, 20],
+      [400, 300, 170, 44], [180, 500, 120, 20], [660, 500, 120, 20]];
+    base.house = { x: 485, platY: 300 };
+    base.moving = [
+      { x: 300, y: 420, w: 110, h: 18, axis: 'x', baseX: 300, ampX: 75, speed: 0.95, color: 'orange' },
+      { x: 560, y: 420, w: 110, h: 18, axis: 'x', baseX: 560, ampX: 75, speed: 0.95, color: 'blue' },
+    ];
+    base.spikes = [{ x: 300, y: 684, w: 360, h: 16 }];
+    base.enemies = [enemy('volador', 380, 360, 110, { ampY: 50 }),
+      enemy('volador', 590, 360, 110, { ampY: 50 })];
+    if (world >= 2) base.enemies.push(enemy('perseguidor', 800, G - 40, 80));
+    base.checkpoints = [cp(220, G)];
+    base.stars = stars3([230, 430], [485, 230], [710, 430]);
+    base.hint = 'ADULTO · Viento en contra y dos voladores: infla solo lo justo para no quedarte sin aire';
+  } else if (idx === 4) { // Doble ruta: lógica abajo, precisión arriba
+    base.plats = [[0, G, 960, 80], [660, 420, 260, 44], [200, 520, 140, 20], [420, 460, 140, 20]];
+    base.ceilings = [[380, 300, 260, 36]];
+    base.boxes = [{ x: 300, y: G - 44, w: 44, h: 44 }];
+    const g = gateFor(base.house, { x: 560, y: G - 8 });
+    base.button = g.button; base.gate = g.gate;
+    base.spikes = [{ x: 420, y: 444, w: 120, h: 16 }, { x: 660, y: G - 16, w: 66, h: 16 }];
+    base.enemies = [enemy('perseguidor', 480, G - 40, 120),
+      enemy('pinchos', 260, G - 40, 80)];
+    if (world >= 3) base.enemies.push(enemy('volador', 510, 380, 90, { ampY: 30 }));
+    base.checkpoints = [cp(180, G), cp(470, 460)];
+    base.stars = stars3([260, 450], [510, 370], [700, 350]);
+    base.hint = 'ADULTO · Dos rutas: lógica con la caja abajo o flotar preciso arriba; la compuerta manda';
+  } else { // Jefe de cada mundo adulto
+    base.plats = [[0, G, 320, 80], [600, G, 360, 80], [320, 700, 280, 20],
+      [660, 400, 260, 44], [420, 520, 130, 20], [170, 440, 120, 20]];
+    base.house = { x: 790, platY: 400 };
+    base.moving = [{ x: 290, y: 360, w: 110, h: 18, axis: 'x', baseX: 290, ampX: 70, speed: 1.0, color: 'orange' }];
+    base.ceilings = [[150, 540, 140, 44]];
+    base.spikes = [{ x: 340, y: 684, w: 240, h: 16 }, { x: 620, y: G - 16, w: 66, h: 16 }];
+    base.boxes = [{ x: 850, y: G - 44, w: 44, h: 44 }];
+    base.checkpoints = [cp(250, G), cp(475, 520)];
+    base.enemies = [enemy('jefe', 740, G - 66, 95),
+      enemy('volador', 460, 320, 100, { ampY: 44 })];
+    if (world >= 2) base.enemies.push(enemy('saltador', 475, 480, 50, { ampY: 85 }));
+    base.stars = stars3([220, 370], [480, 450], [700, 330]);
+    base.hint = 'ADULTO · ¡JEFE DE MUNDO! Pou gigante te persigue en su tramo: distráelo y sube a la casa';
+  }
+  return base;
 }
 /* Tabla de niveles 3-24 hechos a mano (aproximados al video, no copias
    píxel a píxel). Coordenadas en el mundo 960x720, suelo en y=640.
@@ -1496,19 +1735,23 @@ function showStory() { state = 'story'; showOnly('story-screen'); }
 function showMode() { state = 'modeSelect'; running = false; showOnly('mode-screen'); }
 function showLevels() {
   state = 'levelSelect'; running = false;
+  syncUnlockedCompat();
+  const unlockedMode = unlockedByMode[gameMode] || 1;
+  const titleEl = document.querySelector('#levels-screen .levels-title');
+  if (titleEl) titleEl.textContent = 'NIVELES · ' + MODE_LABELS[gameMode];
   $('total-score').textContent = String(totalScore);
   updateBestLabels();
   const grid = $('level-grid');
   grid.innerHTML = '';
   for (let i = 0; i < LEVEL_COUNT; i++) {
     const b = document.createElement('button');
-    const isUnlocked = i < unlocked;
+    const isUnlocked = i < unlockedMode;
     const st = levelStarsByLevel[i] || 0;
     b.innerHTML = isUnlocked
       ? '<span class="level-num">' + (i + 1) + '</span><span class="level-stars">' +
         '★'.repeat(st) + '<i>' + '★'.repeat(3 - st) + '</i></span>'
       : '🔒';
-    b.className = isUnlocked ? (i + 1 < unlocked ? 'done' : '') : 'locked';
+    b.className = isUnlocked ? (i + 1 < unlockedMode ? 'done' : '') : 'locked';
     b.disabled = !isUnlocked;
     b.setAttribute('aria-label', 'Nivel ' + (i + 1) + (isUnlocked ? '' : ' bloqueado'));
     b.addEventListener('click', () => { if (isUnlocked) startLevel(i); });
@@ -1554,10 +1797,13 @@ function completeLevel() {
   state = 'levelComplete';
   completedLevel = level;
   levelStars = starsFor(Math.floor(score));
-  levelStarsByLevel[level] = Math.max(levelStarsByLevel[level] || 0, levelStars);
+  starsByMode[gameMode][level] = Math.max(starsByMode[gameMode][level] || 0, levelStars);
   totalScore += Math.floor(score);
   best = Math.max(best, totalScore);
-  unlocked = Math.max(unlocked, Math.min(LEVEL_COUNT, level + 2));
+  // Solo se desbloquea el siguiente nivel EN EL MODO ESCOGIDO.
+  unlockedByMode[gameMode] = Math.max(unlockedByMode[gameMode] || 1,
+    Math.min(LEVEL_COUNT, level + 2));
+  syncUnlockedCompat();
   saveProgress();
   updateBestLabels();
   $('level-score').textContent = String(Math.floor(score));
@@ -1821,11 +2067,43 @@ function update(dt) {
   }
   // Resortes: la compresión se va soltando.
   for (const sp of (world.springs || [])) sp.anim = Math.max(0, (sp.anim || 0) - dt * 3);
-  // Enemigos: patrullan de un lado a otro (seno) sobre su zona.
+  // Enemigos estilo Red Ball 4 / Mario (Normal y Adulto): cada
+  // tipo se mueve distinto. Tocarlos = reventar/respawn como siempre.
   for (const e of world.enemies) {
     e.phase += dt * e.speed;
-    e.x = e.baseX + Math.sin(e.phase) * e.range;
-    e.face = Math.cos(e.phase) >= 0 ? 1 : -1; // hacia donde patrulla el jabalí
+    const baseY = e.baseY !== undefined ? e.baseY : e.y;
+    if (e.kind === 'saltador') {
+      e.x = e.baseX + Math.sin(e.phase * 0.7) * e.range;
+      e.y = baseY - Math.abs(Math.sin(e.phase * 1.6)) * (e.ampY || 90);
+      e.face = Math.cos(e.phase * 0.7) >= 0 ? 1 : -1;
+    } else if (e.kind === 'volador') {
+      e.x = e.baseX + Math.sin(e.phase) * e.range;
+      e.y = baseY + Math.sin(e.phase * 2.3) * (e.ampY || 46);
+      e.face = Math.cos(e.phase) >= 0 ? 1 : -1;
+    } else if (e.kind === 'pinchos') {
+      // Pinchos móviles: van y vienen rápido por el suelo/techo.
+      e.x = e.baseX + Math.sin(e.phase * 1.8) * e.range;
+      e.y = baseY;
+      e.face = Math.cos(e.phase * 1.8) >= 0 ? 1 : -1;
+    } else if (e.kind === 'perseguidor' || e.kind === 'jefe') {
+      // Persigue a Pou dentro de su tramo; fuera, vuelve a patrullar.
+      const pcx = player.x + player.w / 2, ecx = e.x + e.w / 2;
+      const cerca = Math.abs(pcx - ecx) < (e.sight || 300) && Math.abs(player.y - e.y) < 190;
+      const vel = (e.chaseSpeed || 95) * (e.kind === 'jefe' ? 1.15 : 1);
+      if (cerca) {
+        e.x += clamp(pcx - ecx, -1, 1) * vel * dt;
+        e.face = pcx >= ecx ? 1 : -1;
+      } else {
+        e.x += clamp((e.baseX + Math.sin(e.phase) * e.range) - e.x, -1, 1) * vel * 0.55 * dt;
+        e.face = Math.cos(e.phase) >= 0 ? 1 : -1;
+      }
+      e.x = clamp(e.x, e.baseX - e.range - 40, e.baseX + e.range + 40);
+      e.y = baseY - (e.kind === 'jefe' ? Math.abs(Math.sin(e.phase * 1.3)) * 26 : 0);
+    } else { // jabalí patrullero de siempre
+      e.x = e.baseX + Math.sin(e.phase) * e.range;
+      e.y = baseY;
+      e.face = Math.cos(e.phase) >= 0 ? 1 : -1;
+    }
   }
   // Ruedas de madera: giran despacio; si Pou está encima, gira con
   // ellas (se conserva su posición a lo largo del tablón y se apoya
@@ -1849,12 +2127,20 @@ function update(dt) {
     }
   }
 
-  // Dirección horizontal: botones/teclado, joystick por arrastre,
-  // o inclinación si el modo es giroscopio. Prioridad: botones/teclado,
-  // luego joystick, y el giroscopio solo si no se usa nada más.
+  // Dirección horizontal: botones/teclado o joystick por arrastre.
+  // GIROSCOPIO SOLO PARA FLOTAR (aclaración de Edgar v2.2.0): el
+  // sensor de inclinación/orientación NO camina a Pou; solo sirve
+  // para inflarse/flotar y, ya flotando, dirigir la flotación.
   let dirX = (rightHeld ? 1 : 0) - (leftHeld ? 1 : 0);
   if (dirX === 0 && controlScheme === 'drag') dirX = applyDeadzone(joyX);
-  if (dirX === 0 && gyroActive()) dirX = applyDeadzone(tiltX);
+  if (dirX === 0 && gyroActive() && floatMode) dirX = applyDeadzone(tiltX);
+  // Inclinar hacia adelante con giroscopio = inflarse y flotar;
+  // inclinar fuerte hacia atrás = desinflarse. Sin sensor o sin
+  // permiso quedan los botones INFLARSE ◀ ▶ como siempre.
+  if (gyroActive() && gameMode !== 'kids' && !celebrating) {
+    if (!floatMode && tiltY < -0.38) setFloat(true);
+    else if (floatMode && tiltY > 0.72) setFloat(false);
+  }
   // --- Modo Kids por apuntado: el dedo manda sobre todo lo demás. ---
   const kidsPointing = gameMode === 'kids' && !!kidsTarget && !celebrating;
   if (celebrating) {
@@ -2975,8 +3261,70 @@ function drawRock(r) {
 // Jabalí/cerdito naranja con manchas (como el del video): patrulla,
 // empuja el ambiente y presiona el botón si pasa por encima. Tocar
 // a Pou lo hace reaparecer; al globo lo revienta.
+const ENEMY_COLORS_2D = {
+  saltador: ['#7ed957', '#2f7d32'], volador: ['#b388f2', '#5e35a0'],
+  pinchos: ['#b9c4cc', '#4a565f'], perseguidor: ['#ff7a5c', '#a02c14'],
+  jefe: ['#a9743f', '#4a2c14'],
+};
 function drawEnemy(e) {
   const cx = e.x + e.w / 2, cy = e.y + e.h / 2;
+  if (e.kind && e.kind !== 'jabali') {
+    // Respaldo 2D de los enemigos nuevos: gota Pou de su color,
+    // ojos enormes enojados y su rasgo (alas, pinchos, gorra…).
+    const [main, dark] = ENEMY_COLORS_2D[e.kind] || ENEMY_COLORS_2D.perseguidor;
+    softShadow(cx + 4, e.y + e.h + 4, e.w * 0.55, 6, 0.34);
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(e.face || 1, 1);
+    if (e.kind === 'volador') {
+      ctx.fillStyle = '#e3ccff';
+      const flap = Math.sin(elapsed * 18 + (e.phase || 0)) * 6;
+      for (const sx of [-1, 1]) {
+        ctx.beginPath(); ctx.ellipse(sx * e.w * 0.62, -6 - flap * sx * 0.2, 15, 6, sx * 0.5, 0, 7); ctx.fill();
+      }
+    }
+    ctx.fillStyle = main; ctx.strokeStyle = dark; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(0, 0, e.w / 2, e.h / 2, 0, 0, 7); ctx.fill(); ctx.stroke();
+    if (e.kind === 'pinchos') {
+      ctx.fillStyle = '#eef4f8';
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * e.w * 0.42, Math.sin(a) * e.h * 0.42);
+        ctx.lineTo(Math.cos(a) * e.w * 0.62, Math.sin(a) * e.h * 0.62);
+        ctx.lineTo(Math.cos(a + 0.4) * e.w * 0.42, Math.sin(a + 0.4) * e.h * 0.42);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    if (e.kind === 'saltador') {
+      ctx.fillStyle = '#ffd23f'; ctx.fillRect(-14, e.h / 2 - 2, 28, 6);
+      ctx.strokeStyle = '#e33d1e'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-8, e.h / 2 - 2); ctx.lineTo(8, e.h / 2 + 4); ctx.stroke();
+    }
+    if (e.kind === 'perseguidor') {
+      ctx.fillStyle = '#2a4d8f';
+      ctx.beginPath(); ctx.ellipse(0, -e.h / 2 + 2, e.w * 0.34, 9, 0, Math.PI, 7); ctx.fill();
+      ctx.fillRect(2, -e.h / 2, e.w * 0.42, 5);
+    }
+    if (e.kind === 'jefe') {
+      ctx.fillStyle = '#e8dcc8';
+      for (const sx of [-1, 1]) {
+        ctx.beginPath(); ctx.moveTo(sx * e.w * 0.3, -e.h / 2 + 6);
+        ctx.lineTo(sx * e.w * 0.46, -e.h / 2 - 12); ctx.lineTo(sx * e.w * 0.16, -e.h / 2 + 2);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#14100e'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx * 9, -6, 9, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = e.kind === 'jefe' || e.kind === 'perseguidor' ? '#c00' : '#111';
+      ctx.beginPath(); ctx.arc(sx * 9 + 2, -5, 4.6, 0, 7); ctx.fill();
+      ctx.strokeStyle = dark; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(sx * 2, -19); ctx.lineTo(sx * 16, -14); ctx.stroke();
+    }
+    ctx.fillStyle = '#7a1f16';
+    ctx.beginPath(); ctx.ellipse(2, 9, 8, 6, 0, 0, 7); ctx.fill();
+    ctx.restore();
+    return;
+  }
   const face = e.face || 1;
   const trot = Math.sin(elapsed * 10 + (e.phase || 0) * 4) * 3;
   softShadow(cx + 4, e.y + e.h + 4, e.w * 0.55, 6, 0.34);
@@ -4003,6 +4351,15 @@ window.POU_TEST = {
   get score() { return score; },
   get totalScore() { return totalScore; },
   get unlocked() { return unlocked; },
+  get unlockedByMode() { return { ...unlockedByMode }; },
+  get starsByMode() { return JSON.parse(JSON.stringify(starsByMode)); },
+  setGyro(on, tx, ty) {
+    controlMode = on ? 'gyro' : 'buttons';
+    gyroAvailable = !!on;
+    tiltX = tx || 0; tiltY = ty || 0;
+    applyControlMode();
+  },
+  get gyro() { return { active: gyroActive(), tiltX, tiltY, floatMode }; },
   get floatMode() { return floatMode; },
   get player() { return player; },
   get world() { return world; },

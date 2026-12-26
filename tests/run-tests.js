@@ -122,28 +122,29 @@ section('Bases sólidas flotando (Normal y Adulto) / Kids libre');
 for (const mode of ['normal', 'adult']) {
   T.setGameMode(mode);
   T.startLevel(0); T.setRunning(true);
-  // Bajo la plataforma de la casa [560,470,300,44]: no la atraviesa.
-  T.player.x = 650; T.player.y = 540; T.player.vx = 0; T.player.vy = 0;
+  // Bajo la plataforma de la casa [660,420,260,44] (niveles propios
+  // v2.2.0 de Normal/Adulto): no la atraviesa.
+  T.player.x = 730; T.player.y = 540; T.player.vx = 0; T.player.vy = 0;
   T.toggleFloat();
   check(mode + ': se infla bajo la base', T.floatMode === true);
   run(2.5);
   check(mode + ': flotando NO atraviesa la base desde abajo',
-    T.player.y >= 470 + 44 - 1, 'y=' + T.player.y.toFixed(1));
+    T.player.y >= 420 + 44 - 1, 'y=' + T.player.y.toFixed(1));
   // Por el lado: tampoco se cuela.
   T.startLevel(0); T.setRunning(true);
-  T.player.x = 500; T.player.y = 430; T.player.vx = 0; T.player.vy = 0;
+  T.player.x = 590; T.player.y = 380; T.player.vx = 0; T.player.vy = 0;
   T.toggleFloat();
   T.setHeld(false, true);
   run(2);
   T.setHeld(false, false);
   check(mode + ': flotando NO atraviesa la base por el lado',
-    T.player.x + T.player.w <= 560 + 1 || T.player.y + T.player.h <= 470,
+    T.player.x + T.player.w <= 660 + 1 || T.player.y + T.player.h <= 420,
     'x=' + T.player.x.toFixed(1) + ' y=' + T.player.y.toFixed(1));
   // Aterrizaje sobre la base.
   T.startLevel(0); T.setRunning(true);
-  T.player.x = 650; T.player.y = 360; T.player.vy = 200;
+  T.player.x = 700; T.player.y = 300; T.player.vy = 200;
   run(1.5);
-  check(mode + ': aterriza sobre la base', Math.abs(T.player.y - (470 - 52)) < 2 && T.player.ground,
+  check(mode + ': aterriza sobre la base', Math.abs(T.player.y - (420 - 52)) < 2 && T.player.ground,
     'y=' + T.player.y.toFixed(1));
 }
 T.setGameMode('kids');
@@ -159,7 +160,7 @@ check('kids: el apuntado sigue libre y cruza la base',
 /* ---------- Compuerta solo con el botón presionado ---------- */
 section('Compuerta con botón presionado (mismo color)');
 T.setGameMode('normal');
-T.startLevel(5); T.setRunning(true); // nivel 6: botón 700,632 y caja junto a él
+T.startLevel(4); T.setRunning(true); // Normal nivel 5 propio: botón y caja
 check('la compuerta empieza cerrada', T.gateOpen === false);
 check('botón y compuerta comparten color',
   T.world.button.color === T.world.gate.color);
@@ -169,6 +170,7 @@ T.player.x = 100; T.player.y = 580;
 run(0.3);
 check('con la caja encima, la compuerta se abre', T.gateOpen === true);
 box.x = 850; box.y = 596; box.vy = 0;
+T.world.enemies.forEach(e => { e.baseX = 120; e.range = 0; e.x = 120; });
 run(0.3);
 check('al quitar la caja, la compuerta se cierra', T.gateOpen === false);
 T.player.x = T.world.button.x + 8; T.player.y = T.world.button.y - 52;
@@ -177,14 +179,14 @@ check('Pou normal sobre el botón la abre', T.gateOpen === true);
 T.player.x = 100; T.player.y = 580;
 run(0.3);
 check('al bajarse Pou, se cierra otra vez', T.gateOpen === false);
-// El jabalí también presiona el botón (nivel 12).
-T.startLevel(11); T.setRunning(true);
+// Un enemigo también presiona el botón (Normal nivel 5, jabalí).
+T.startLevel(4); T.setRunning(true);
 const boar = T.world.enemies[0];
 boar.baseX = T.world.button.x + 6; boar.range = 0; boar.phase = 0;
 boar.x = boar.baseX; boar.y = T.world.button.y - 40;
 T.player.x = 850; T.player.y = 580;
 run(0.3);
-check('el jabalí sobre el botón abre la compuerta', T.gateOpen === true);
+check('el enemigo sobre el botón abre la compuerta', T.gateOpen === true);
 
 /* ---------- Los 24 niveles en los 3 modos ---------- */
 section('24 niveles x 3 modos: geometría y peso para la compuerta');
@@ -324,7 +326,7 @@ T.setGameMode('normal');
 function settle() {
   // Suelo firme lejos del resorte del spawn del nivel 1.
   T.startLevel(0); T.setRunning(true);
-  T.player.x = 200; T.player.y = 588; T.player.vx = 0; T.player.vy = 0;
+  T.player.x = 90; T.player.y = 588; T.player.vx = 0; T.player.vy = 0;
   run(0.1);
 }
 // Coyote: saltar un instante después de salir del borde.
@@ -338,7 +340,7 @@ check('coyote time: salta tras salir del borde', T.player.vy < -400,
 T.releaseJump();
 // Buffer: pulsar justo antes de aterrizar salta al tocar el suelo.
 settle();
-T.player.x = 200; T.player.y = 480; T.player.vy = 300; T.player.ground = false;
+T.player.x = 40; T.player.y = 480; T.player.vy = 300; T.player.ground = false;
 run(0.15); // que caduque el coyote del suelo anterior
 T.jump();
 check('buffer: la pulsación en el aire se guarda', T.jumpBufferT > 0 && T.player.vy > 0);
@@ -348,7 +350,7 @@ check('buffer: salta en cuanto aterriza', T.player.vy < 0,
 T.releaseJump();
 // Buffer caducado: pulsar muy pronto no salta al aterrizar después.
 settle();
-T.player.x = 200; T.player.y = 200; T.player.vy = 0; T.player.ground = false;
+T.player.x = 90; T.player.y = 200; T.player.vy = 0; T.player.ground = false;
 run(0.15);
 T.jump();
 run(1.2);
@@ -389,11 +391,11 @@ check('zona muerta: fuera reescala desde 0',
   Math.abs(T.applyDeadzone(0.56) - 0.5) < 0.001 && T.applyDeadzone(-1) === -1);
 // Corrección de esquina: rozar el borde de una base al subir.
 settle();
-T.player.x = 528; T.player.y = 512; T.player.vx = 0; T.player.vy = -160;
+T.player.x = 368; T.player.y = 470; T.player.vx = 0; T.player.vy = -160;
 T.player.ground = false;
 T.update(DT);
 check('corrección de esquina desliza y sigue subiendo',
-  T.player.x <= 521 && T.player.vy < 0,
+  T.player.x <= 361 && T.player.vy < 0,
   'x=' + T.player.x.toFixed(0) + ' vy=' + T.player.vy.toFixed(0));
 
 /* ---------- Paso fijo de simulación (skill physics-tuning) ---------- */
@@ -414,10 +416,10 @@ check('si el principal está corrupto se lee el respaldo',
   T.unlocked === 7 && T.totalScore === 123);
 T.saveProgress();
 const savedV2 = JSON.parse(storage.get('pou-progress'));
-check('al guardar se estampa la versión 2', savedV2.version === 2 && savedV2.unlocked === 7);
+check('al guardar se estampa la versión 3 por modo', savedV2.version === 3 && savedV2.unlocked === 7 && savedV2.unlockedByMode.kids === 7);
 T.saveProgress();
 const bakV2 = JSON.parse(storage.get('pou-progress-bak'));
-check('antes de sobrescribir queda respaldo válido', bakV2.version === 2);
+check('antes de sobrescribir queda respaldo válido', bakV2.version === 3);
 storage.set('pou-progress', JSON.stringify({ version: 99, unlocked: 24 }));
 T.loadProgress();
 check('un guardado de versión futura se detecta', T.progressFromNewer === true);
@@ -487,9 +489,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 2.1.0 en package.json', pkg.version === '2.1.0', pkg.version);
+check('versión 2.2.0 en package.json', pkg.version === '2.2.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 2.1.0 visible en pantallas', indexHtml3d.includes('v2.1.0') && !indexHtml3d.includes('v2.0.0'));
+check('versión 2.2.0 visible en pantallas', indexHtml3d.includes('v2.2.0') && !indexHtml3d.includes('v2.1.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -676,7 +678,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v2.1.0'));
+  indexHtml3d.includes('v2.2.0'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -699,8 +701,8 @@ for (const mode of ['normal', 'kids', 'adult']) {
   }
   check('24 niveles mapean completos a la escena 3D (' + mode + ')', okAll, detail);
 }
-const d7 = R3.describeLevel(T.buildLevel(7, 'normal'));
-check('nivel 7 tiene caja, botón, compuerta y casa para el 3D',
+const d7 = R3.describeLevel(T.buildLevel(5, 'normal'));
+check('nivel 5 Normal tiene caja, botón, compuerta y casa para el 3D',
   d7.cajas >= 1 && d7.boton === 1 && d7.compuerta === 1 && d7.casa === 1, JSON.stringify(d7));
 // Sin WebGL (este entorno no carga Three.js) el render devuelve false
 // y game.js dibuja el Canvas 2D de siempre: el juego sigue jugable.
@@ -869,6 +871,124 @@ const venganzaSrc210 = fs.readFileSync(path.join(root, 'www/venganza3d.js'), 'ut
 check('casa ampliada con estudio y patio recorribles',
   venganzaSrc210.includes('estudio') && venganzaSrc210.includes('patio') &&
   venganzaSrc210.includes('resolveCamera'));
+
+/* ---------- v2.2.0: niveles por modo, enemigos, inflado, giroscopio, continuar ---------- */
+section('v2.2.0: niveles distintos por modo y enemigos nuevos');
+const firmaNivel = lv => JSON.stringify([lv.plats, lv.ceilings, lv.house, lv.spawn]);
+let distintosOk = true, enemigosOk = true, kidsLimpio = true;
+const tiposNormal = new Set(), tiposAdulto = new Set();
+for (let n = 1; n <= 24; n++) {
+  const k = T.buildLevel(n, 'kids'), no = T.buildLevel(n, 'normal'), ad = T.buildLevel(n, 'adult');
+  if (firmaNivel(k) === firmaNivel(no) || firmaNivel(k) === firmaNivel(ad) ||
+      firmaNivel(no) === firmaNivel(ad)) { distintosOk = false; console.log('    nivel no distinto', n); }
+  if (!no.enemies.length || !ad.enemies.length) enemigosOk = false;
+  no.enemies.forEach(e => tiposNormal.add(e.kind || 'jabali'));
+  ad.enemies.forEach(e => tiposAdulto.add(e.kind || 'jabali'));
+  if (k.enemies.length && n < 12) kidsLimpio = false; // Kids conserva lo suyo
+}
+check('los 24 niveles son distintos entre Kids, Normal y Adulto', distintosOk);
+check('Normal y Adulto tienen enemigos en los 24 niveles', enemigosOk);
+check('tipos de enemigo en Normal: jabalí, saltador, volador, pinchos, perseguidor y jefe',
+  ['jabali', 'saltador', 'volador', 'pinchos', 'perseguidor', 'jefe'].every(t => tiposNormal.has(t)),
+  [...tiposNormal].join(','));
+check('tipos de enemigo en Adulto con jefe de mundo',
+  ['saltador', 'volador', 'pinchos', 'perseguidor', 'jefe'].every(t => tiposAdulto.has(t)),
+  [...tiposAdulto].join(','));
+check('jefe al cerrar mundos: Normal 12/24 y Adulto 6/12/18/24',
+  T.buildLevel(12, 'normal').enemies.some(e => e.kind === 'jefe') &&
+  T.buildLevel(24, 'normal').enemies.some(e => e.kind === 'jefe') &&
+  [6, 12, 18, 24].every(n => T.buildLevel(n, 'adult').enemies.some(e => e.kind === 'jefe')));
+check('Adulto exige lógica y flotar preciso (botón y corredor de pinchos)',
+  [1, 3, 5].every(n => !!T.buildLevel(n, 'adult').button) &&
+  T.buildLevel(2, 'adult').ceilings.length > 0 && T.buildLevel(2, 'adult').spikes[0].w >= 400);
+// Movimiento de cada tipo de enemigo.
+function mueveEnemigo(kind) {
+  T.setGameMode('adult'); T.startLevel(0); T.setRunning(true);
+  T.world.enemies = [{ kind, x: 500, y: 600, baseY: 600, w: 44, h: 40, baseX: 500,
+    range: 100, speed: 1, phase: 0, sight: 300, chaseSpeed: 100, ampY: 80, face: 1 }];
+  T.player.x = 560; T.player.y = 588;
+  const x0 = T.world.enemies[0].x, y0 = T.world.enemies[0].y;
+  run(0.8);
+  const e = T.world.enemies[0];
+  return Math.abs(e.x - x0) > 2 || Math.abs(e.y - y0) > 2;
+}
+check('saltador, volador y pinchos móviles se mueven',
+  mueveEnemigo('saltador') && mueveEnemigo('volador') && mueveEnemigo('pinchos'));
+check('perseguidor y jefe persiguen a Pou en su tramo',
+  mueveEnemigo('perseguidor') && mueveEnemigo('jefe'));
+
+section('v2.2.0: desbloqueo solo para el modo escogido');
+// Migración: guardado compartido viejo concede a los tres modos.
+storage.set('pou-progress', JSON.stringify({ version: 2, unlocked: 9, levelStars: [3, 2] }));
+T.loadProgress();
+check('migración: lo ya desbloqueado queda en los tres modos',
+  T.unlockedByMode.kids === 9 && T.unlockedByMode.normal === 9 && T.unlockedByMode.adult === 9);
+// Completar en Normal solo desbloquea en Normal.
+T.setGameMode('normal'); T.startLevel(9); T.setRunning(true);
+T.completeLevel();
+check('pasar el nivel 10 en Normal desbloquea el 11 solo en Normal',
+  T.unlockedByMode.normal === 11 && T.unlockedByMode.kids === 9 && T.unlockedByMode.adult === 9,
+  JSON.stringify(T.unlockedByMode));
+const saved220 = JSON.parse(storage.get('pou-progress'));
+check('el guardado v3 lleva el progreso por modo',
+  saved220.version === 3 && saved220.unlockedByMode.normal === 11 && saved220.unlockedByMode.kids === 9);
+
+section('v2.2.0: Pou inflado de la imagen nueva y giroscopio solo para flotar');
+const personajes220 = fs.readFileSync(path.join(root, 'www/personajes3d.js'), 'utf8');
+const regreso220 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+check('versión inflada: boca en D, brazos arriba, pies colgando, transición suave',
+  personajes220.includes('inflado') && personajes220.includes('0x5e150e') &&
+  personajes220.includes('saludando') && regreso220.includes('inflado: snap.floatMode'));
+T.setGameMode('normal'); T.startLevel(0); T.setRunning(true);
+T.player.x = 90; T.player.y = 588; run(0.1);
+T.setGyro(true, 0.9, 0); // inclinar a un lado NO camina a Pou
+run(0.6);
+check('giroscopio a un lado no mueve a Pou caminando', Math.abs(T.player.vx) < 5 && !T.floatMode,
+  'vx=' + T.player.vx.toFixed(1));
+T.setGyro(true, 0, -0.6); // inclinar adelante = inflarse/flotar
+run(0.2);
+check('inclinar hacia adelante infla a Pou y flota', T.floatMode === true);
+T.setGyro(true, 0.8, -0.2); // ya flotando, el lado dirige la flotación
+run(0.8);
+check('flotando, inclinar a un lado dirige la flotación', T.player.vx > 20,
+  'vx=' + T.player.vx.toFixed(1));
+T.setGyro(true, 0, 0.9); // atrás fuerte = desinflarse
+run(0.2);
+check('inclinar fuerte hacia atrás desinfla a Pou', T.floatMode === false);
+T.setGyro(false, 0, 0);
+const index220 = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
+check('la ayuda dice que el giroscopio solo sirve para flotar',
+  index220.includes('SOLO sirve para flotar') && index220.includes('Caminar y saltar es con los botones'));
+
+section('v2.2.0: La venganza guarda y Continuar restaura donde ibas');
+const V3b = sandbox.VENGANZA3D_TEST;
+storage.delete('pou-venganza-progress'); storage.delete('pou-venganza-progress-bak');
+V3b.newGame();
+V3b.setDayStep(1, 2);
+V3b.teleport(-5.5, 3.5, 1.2);
+V3b.save();
+const guardadoV = JSON.parse(storage.get('pou-venganza-progress'));
+check('se guarda día, tarea y posición exacta',
+  guardadoV.day === 1 && guardadoV.step === 2 &&
+  Math.abs(guardadoV.player.x - -5.5) < 0.01 && Math.abs(guardadoV.player.z - 3.5) < 0.01);
+V3b.setDayStep(0, 0); V3b.teleport(4.2, 2.2, 3.1); // como si reabrieras la app
+V3b.continueGame();
+check('Continuar restaura día, tarea y posición',
+  V3b.state.day === 1 && V3b.state.step === 2 &&
+  Math.abs(V3b.state.player.x - -5.5) < 0.01 && Math.abs(V3b.state.player.z - 3.5) < 0.01,
+  JSON.stringify(V3b.state.player));
+// Salir sin completar tarea también guarda (autoguardado al salir).
+V3b.teleport(1.5, -2.5, 0.5);
+V3b.exitToSelector();
+const guardadoSalida = JSON.parse(storage.get('pou-venganza-progress'));
+check('salir al selector guarda la posición aunque no completes tarea',
+  Math.abs(guardadoSalida.player.x - 1.5) < 0.01 && Math.abs(guardadoSalida.player.z - -2.5) < 0.01);
+// La Torre no pisa la partida principal.
+V3b.startTower();
+V3b.save();
+const guardadoTorre = JSON.parse(storage.get('pou-venganza-progress'));
+check('la Torre no sobrescribe el guardado principal',
+  guardadoTorre.day === 1 && Math.abs(guardadoTorre.player.x - 1.5) < 0.01);
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

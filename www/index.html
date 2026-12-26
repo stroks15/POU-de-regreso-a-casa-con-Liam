@@ -56,7 +56,7 @@
           <span class="game-card-sub">Terror y supervivencia · Primera persona 3D</span><span class="game-card-desc">Cuida a Bou y a Poulina… y escapa de noche en el carrito. Terror suave, días y finales.</span>
         </button>
       </div>
-      <p class="selector-version">v2.1.0 · Movimiento vivo, casa ampliada y picos 3D · Una sola APK</p>
+      <p class="selector-version">v2.2.0 · Niveles por modo, enemigos nuevos y Pou inflado · Una sola APK</p>
     </div>
 
     <!-- Pantalla de título (como el original) -->
@@ -64,7 +64,7 @@
       <img id="title-logo" class="title-logo" src="./logo.webp" alt="Pou de regreso a casa con Liam"
         onerror="this.classList.add('hidden');document.getElementById('logo-fallback').classList.remove('hidden')">
       <div id="logo-fallback" class="logo hidden">POU <span>DE REGRESO A CASA</span></div>
-      <div class="version">v2.1.0 · 3D real</div>
+      <div class="version">v2.2.0 · 3D real</div>
       <p class="tagline">¡Ayuda a Pou a volver a casa!</p>
       <p id="mode-line" class="mode-line">MODO: NORMAL</p>
       <button id="play-btn" class="play-btn" aria-label="Jugar">▶</button>
@@ -88,7 +88,7 @@
       <div class="mode-cards">
         <button id="mode-normal-btn" class="mode-card">
           <span class="mode-card-title">🎮 NORMAL</span>
-          <span class="mode-card-desc">El juego de siempre: flechas, joystick o giroscopio. Como globo, Pou es más grande y los pinchos lo revientan.</span>
+          <span class="mode-card-desc">Niveles propios más difíciles que Kids, con enemigos. El giroscopio solo sirve para flotar; caminar es con botones.</span>
         </button>
         <button id="mode-kids-btn" class="mode-card kids">
           <span class="mode-card-title">🧒 KIDS</span>
@@ -96,7 +96,7 @@
         </button>
         <button id="mode-adult-btn" class="mode-card adult">
           <span class="mode-card-title">🔥 ADULTO</span>
-          <span class="mode-card-desc">El más difícil: flotar gasta aire, hay viento y más pinchos. ¡Llegar a casa cuesta!</span>
+          <span class="mode-card-desc">Niveles propios de lógica y flotar con precisión, con jefes. Flotar gasta aire y hay viento. ¡Llegar a casa cuesta!</span>
         </button>
       </div>
     </div>
@@ -156,7 +156,7 @@
     <div id="gyro-popup" class="overlay hidden">
       <div class="story-panel">
         <h2>¡FLOTAR CON GIROSCOPIO!</h2>
-        <p>Tu teléfono tiene giroscopio. Inclínalo a los lados para mover a Pou mientras flotas, hacia adelante para subir más rápido y hacia atrás para bajar. Para entrar y salir del modo globo usa el botón INFLARSE (o la tecla Z).</p>
+        <p>Tu teléfono tiene giroscopio y SOLO sirve para flotar: inclina hacia adelante para inflarte y subir, a los lados para dirigir la flotación y hacia atrás para bajar y desinflarte. Caminar y saltar es con los botones. Sin giroscopio, el botón INFLARSE (o la tecla Z) hace lo mismo.</p>
         <p class="small-note">Puedes cambiar entre giroscopio y botones cuando quieras en Ajustes ⚙.</p>
         <button id="gyro-use-btn" class="btn-yellow">📱 USAR GIROSCOPIO</button>
         <button id="gyro-buttons-btn" class="btn-green">👆 USAR BOTONES</button>
@@ -167,7 +167,7 @@
     <div id="settings-screen" class="overlay hidden">
       <div class="story-panel settings-panel">
         <h2>AJUSTES</h2>
-        <p>Control para moverte y flotar:</p>
+        <p>Control para flotar (el giroscopio solo sirve para flotar; caminar es con botones):</p>
         <div class="settings-options">
           <button id="setting-gyro-btn" class="btn-yellow">📱 GIROSCOPIO</button>
           <button id="setting-buttons-btn" class="btn-green">👆 BOTONES</button>
