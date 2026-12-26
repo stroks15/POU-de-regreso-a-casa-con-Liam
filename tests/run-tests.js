@@ -487,9 +487,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 1.8.0 en package.json', pkg.version === '1.8.0', pkg.version);
+check('versión 1.9.0 en package.json', pkg.version === '1.9.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 1.8.0 visible en pantallas', indexHtml3d.includes('v1.8.0') && !indexHtml3d.includes('v1.7.0'));
+check('versión 1.9.0 visible en pantallas', indexHtml3d.includes('v1.9.0') && !indexHtml3d.includes('v1.8.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -676,7 +676,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v1.8.0'));
+  indexHtml3d.includes('v1.9.0'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -767,6 +767,59 @@ check('inventario game-forge documentado con omisiones',
 R3.dispose(); V3.disposeScene();
 check('dispose de ambos juegos sigue seguro tras optimizar',
   R3.active === false && V3.state.threeOK === false);
+
+/* ---------- Modo Torre POU.EXE (v1.9.0) ---------- */
+section('Modo Torre POU.EXE: 7 zonas, disparo con mira y jefe');
+check('botón del Modo Torre en el menú en español',
+  indexHtml3d.includes('MODO TORRE POU.EXE') && indexHtml3d.includes('veng-tower-btn'));
+const saveAntesTorre = sandbox.localStorage.getItem('pou-venganza-progress');
+V3.startTower();
+check('la torre empieza en zona 1 con 3 Poucitos',
+  V3.state.tower.mode === true && V3.state.tower.wave === 0 && V3.state.tower.alive === 3,
+  JSON.stringify(V3.state.tower));
+check('la torre no sobrescribe el guardado principal',
+  sandbox.localStorage.getItem('pou-venganza-progress') === saveAntesTorre);
+// Apuntar a un Poucito y disparar con la mira central.
+function aimAt(x, z) {
+  const dx = x - V3.state.player.x, dz = z - V3.state.player.z;
+  V3.teleport(V3.state.player.x, V3.state.player.z, Math.atan2(-dx, -dz));
+}
+let enemigo = V3.state.tower.enemies.find(e => e.alive);
+aimAt(enemigo.x, enemigo.z);
+V3.shootTower();
+check('disparar con la mira ahuyenta a un Poucito', V3.state.tower.alive === 2 && V3.state.tower.kills === 1);
+V3.shootTower();
+check('cadencia de 0,3 s entre disparos como el original', V3.state.tower.kills === 1);
+for (let i = 0; i < 20; i++) V3.update(1 / 60);
+// Limpiar la zona 1 pasa a la zona 2 con 6 Poucitos.
+for (let guard = 0; guard < 10 && V3.state.tower.wave === 0; guard++) {
+  enemigo = V3.state.tower.enemies.find(e => e.alive);
+  if (!enemigo) break;
+  aimAt(enemigo.x, enemigo.z); V3.shootTower();
+  for (let i = 0; i < 20; i++) V3.update(1 / 60);
+}
+check('limpiar la zona 1 abre la zona 2 con 6 Poucitos',
+  V3.state.tower.wave === 1 && V3.state.tower.alive === 6, JSON.stringify(V3.state.tower));
+// Contacto = perder, como en el original.
+enemigo = V3.state.tower.enemies.find(e => e.alive);
+V3.teleport(enemigo.x, enemigo.z);
+V3.update(1 / 60);
+check('si un Poucito te toca pierdes la torre', V3.state.screen === 'caught');
+V3.retryEscape();
+check('reintentar la torre vuelve a la zona 1',
+  V3.state.screen === 'playing' && V3.state.tower.wave === 0 && V3.state.tower.alive === 3);
+// Jefe de la zona 7: 20 impactos (escala móvil de los 99 originales).
+V3.spawnTowerWave(6);
+check('zona 7: 8 Poucitos más el jefe de 20 impactos',
+  V3.state.tower.alive === 9 && V3.state.tower.bossHp === 20, JSON.stringify(V3.state.tower));
+V3.teleportGiant(4.2, -2);
+aimAt(4.2, -2);
+V3.shootTower();
+check('disparar al jefe le quita un impacto', V3.state.tower.bossHp === 19);
+check('oleadas proporcionales a las del build original',
+  JSON.stringify(V3.TOWER_WAVES) === JSON.stringify([3, 6, 5, 5, 4, 3, 8]));
+V3.newGame();
+check('salir de la torre restaura el juego principal', V3.state.tower.mode === false && V3.state.day === 0);
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

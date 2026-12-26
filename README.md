@@ -1,9 +1,9 @@
 # Pou: dos juegos en una app
 
-**v1.8.0.** Al abrir la app siempre se pregunta **«¿Qué quieres jugar?»** y se elige entre dos juegos totalmente separados (pantallas, bucle y guardado propios), dentro de la misma APK:
+**v1.9.0.** Al abrir la app siempre se pregunta **«¿Qué quieres jugar?»** y se elige entre dos juegos totalmente separados (pantallas, bucle y guardado propios), dentro de la misma APK:
 
 1. **Pou de regreso a casa con Liam** — el plataformas de 24 niveles descrito abajo, ahora en **3D real 2.5D** (ver su sección).
-2. **La venganza de Pou** — primera persona 3D real: cuidar a Bou y a Poulina en su casa… y escapar de noche en el carrito (ver su sección).
+2. **La venganza de Pou** — primera persona 3D real: cuidar a Bou y a Poulina en su casa… y escapar de noche en el carrito (ver su sección). Desde su menú también se entra al **Modo Torre POU.EXE** (v1.9.0): adaptación del build Unity que compartió Edgar — 7 zonas de Poucitos de ojos rojos en la oscuridad con linterna, disparo con la mira central (cadencia 0,3 s, munición infinita), muerte si te tocan y jefe gigante de 20 impactos en la zona 7 (escala móvil de las oleadas 3/66/51/52/44/20/84 y los 99 impactos del original); no toca el guardado principal y guarda solo tu mejor zona.
 
 Desde cada juego se puede volver al selector con **«🎮 CAMBIAR DE JUEGO»**. La arquitectura completa de la APK única (módulos, memoria, guardados y pasos exactos de compilación) está en [`ARQUITECTURA.md`](ARQUITECTURA.md).
 
