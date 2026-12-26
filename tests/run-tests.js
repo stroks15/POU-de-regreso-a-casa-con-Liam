@@ -487,9 +487,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 1.9.0 en package.json', pkg.version === '1.9.0', pkg.version);
+check('versión 2.0.0 en package.json', pkg.version === '2.0.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 1.9.0 visible en pantallas', indexHtml3d.includes('v1.9.0') && !indexHtml3d.includes('v1.8.0'));
+check('versión 2.0.0 visible en pantallas', indexHtml3d.includes('v2.0.0') && !indexHtml3d.includes('v1.9.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -676,7 +676,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v1.9.0'));
+  indexHtml3d.includes('v2.0.0'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -820,6 +820,42 @@ check('oleadas proporcionales a las del build original',
   JSON.stringify(V3.TOWER_WAVES) === JSON.stringify([3, 6, 5, 5, 4, 3, 8]));
 V3.newGame();
 check('salir de la torre restaura el juego principal', V3.state.tower.mode === false && V3.state.day === 0);
+
+/* ---------- Personajes 3D v2.0.0 (referencia de Edgar) ---------- */
+section('Personajes 3D v2.0.0: biblia compartida con movimiento');
+const personajesSrc = fs.readFileSync(path.join(root, 'www/personajes3d.js'), 'utf8');
+
+const bibliaDoc = fs.readFileSync(path.join(root, 'PERSONAJES.md'), 'utf8');
+const Personajes3D = require(path.join(root, 'www/personajes3d.js'));
+check('biblia con los 7 personajes y color propio cada uno',
+  ['pou', 'bou', 'poulina', 'poucito', 'jefe', 'jabali', 'popo'].every(id =>
+    Personajes3D.BIBLIA[id] && Personajes3D.BIBLIA[id].color !== undefined) &&
+  new Set(Object.values(Personajes3D.BIBLIA).map(b => b.color)).size === 7);
+check('Pou durazno exacto de la referencia, sin panza ni accesorios',
+  Personajes3D.BIBLIA.pou.color === 0xeb9f66 && !Personajes3D.BIBLIA.pou.panza &&
+  !Personajes3D.BIBLIA.pou.mono && !Personajes3D.BIBLIA.pou.brote);
+check('cada Poucito de la Torre con su tono propio (8 colores)',
+  Personajes3D.PALETA_POUCITOS.length === 8 &&
+  new Set(Personajes3D.PALETA_POUCITOS).size === 8);
+check('ojos enormes pegados y boca en línea en la fábrica',
+  personajesSrc.includes('0.335, 0.355') && personajesSrc.includes('bocaLinea') &&
+  personajesSrc.includes('contramarcha'));
+check('movimiento vivo: parpadeo, respiración, brazos, pies y araña',
+  ['parpadeo', 'respira', 'u.arms', 'u.feet', 'spiderLegs', 'armsUp']
+    .every(k => personajesSrc.includes(k)));
+check('ambos juegos usan la misma fábrica de personajes',
+  regresoSrc.includes("Personajes3D.crear(THREE, 'pou'") &&
+  regresoSrc.includes("Personajes3D.crear(THREE, 'jabali'") &&
+  venganzaSrc.includes("makePou('bou'") && venganzaSrc.includes("makePou('poulina'") &&
+  venganzaSrc.includes("makePou('jefe'") && venganzaSrc.includes("'poucito'"));
+check('personajes3d.js carga antes que ambos juegos en index',
+  indexHtml3d.indexOf('personajes3d.js') < indexHtml3d.indexOf('venganza3d.js') &&
+  indexHtml3d.indexOf('personajes3d.js') < indexHtml3d.indexOf('regreso3d.js'));
+check('PERSONAJES.md documenta la biblia en español',
+  bibliaDoc.includes('Biblia de personajes') && bibliaDoc.includes('Poulina') &&
+  bibliaDoc.includes('Jabalí naranja') && bibliaDoc.includes('contramarcha'));
+check('sin luces dinámicas extra en la fábrica de personajes',
+  !personajesSrc.includes('PointLight') && !personajesSrc.includes('SpotLight'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);
