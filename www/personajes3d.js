@@ -106,9 +106,14 @@
         mesh(sphereLow, mat(0x1a1210, 0.4), 1.2, -0.12, 0.12 + dz, 0.085, 0.085, 0.085);
       });
       parts.eyes = [];
+      parts.ears = [];
       [-1, 1].forEach(function (sx) {
-        var oreja = mesh(cone, mat(spec.oscuro), 0.3, 0.82, sx * 0.34, 0.26, 0.55, 0.18);
+        var orejaPivote = new THREE.Group();
+        orejaPivote.position.set(0.3, 0.58, sx * 0.34);
+        inner.add(orejaPivote);
+        var oreja = mesh(cone, mat(spec.oscuro), 0, 0.24, 0, 0.26, 0.55, 0.18, orejaPivote);
         oreja.rotation.z = -0.35;
+        parts.ears.push({ group: orejaPivote, sx: sx });
         var ojo = new THREE.Group(); ojo.position.set(0.66, 0.3, sx * 0.44); inner.add(ojo);
         var blanco = mesh(sphere, mat(0xffffff, 0.35), 0, 0, 0, 0.17, 0.2, 0.1, ojo);
         var pupila = mesh(sphereLow, mat(0x1a1210, 0.35), 0.08, 0.02, sx * 0.06, 0.085, 0.11, 0.05, ojo);
@@ -125,14 +130,22 @@
         var cadera = new THREE.Group();
         cadera.position.set(p[0], -0.55, p[1]);
         inner.add(cadera);
-        mesh(cyl, mat(spec.oscuro), 0, -0.26, 0, 0.17, 0.55, 0.17, cadera);
-        mesh(sphereLow, mat(0x5a3418), 0.04, -0.54, 0, 0.19, 0.1, 0.19, cadera);
-        parts.legs.push(cadera);
+        mesh(cyl, mat(spec.oscuro), 0, -0.15, 0, 0.17, 0.32, 0.17, cadera); // muslo
+        var rodilla = new THREE.Group();
+        rodilla.position.set(0, -0.3, 0);
+        cadera.add(rodilla);
+        mesh(cyl, mat(spec.oscuro), 0, -0.13, 0, 0.13, 0.28, 0.13, rodilla); // espinilla
+        mesh(sphereLow, mat(0x5a3418), 0.04, -0.27, 0, 0.19, 0.1, 0.19, rodilla); // pezuña
+        parts.legs.push({ hip: cadera, knee: rodilla, front: p[0] > 0 });
       });
+      var colaPivote = new THREE.Group();
+      colaPivote.position.set(-1.02, 0.18, 0);
+      inner.add(colaPivote);
       var cola = mesh(geo(THREE, 'cola', function () { return new THREE.TorusGeometry(0.26, 0.08, 8, 16); }),
-        mat(spec.oscuro), -1.08, 0.18, 0);
+        mat(spec.oscuro), -0.1, 0.05, 0, 1, 1, 1, colaPivote);
       cola.rotation.y = Math.PI / 2;
-      parts.tail = cola;
+      parts.tail = colaPivote;
+      parts.inner = inner;
       outer.userData = parts;
       return outer;
     }
@@ -151,6 +164,7 @@
       var sonrisa = mesh(geo(THREE, 'sonrisa', function () { return new THREE.TorusGeometry(0.16, 0.035, 8, 16, Math.PI); }),
         mat(0x3a2410), 0, -0.48, 0.46);
       sonrisa.rotation.z = Math.PI;
+      parts.inner = inner;
       outer.userData = parts;
       return outer;
     }
@@ -167,9 +181,10 @@
     if (spec.panza) {
       parts.belly = mesh(sphere, mat(spec.panza, 0.8), 0, -0.44, 0.52, 0.56, 0.48, 0.4);
     }
+    parts.cheeks = [];
     if (spec.mejillas) {
       [-1, 1].forEach(function (sx) {
-        mesh(sphereLow, mat(0xf2a0a0, 0.85), sx * 0.64, -0.12, 0.72, 0.18, 0.11, 0.08);
+        parts.cheeks.push(mesh(sphereLow, mat(0xf2a0a0, 0.85), sx * 0.64, -0.12, 0.72, 0.18, 0.11, 0.08));
       });
     }
     /* Ojos ENORMES pegados con borde negro, como la imagen. */
@@ -196,6 +211,7 @@
       if (spec.cejas) {
         var ceja = mesh(cyl, mat(0x2a1a12, 0.6), sx * 0.05, 0.44, 0.1, 0.035, 0.42, 0.035, ojo);
         ceja.rotation.z = Math.PI / 2 + sx * 0.5;
+        (parts.brows = parts.brows || []).push({ mesh: ceja, sx: sx });
       }
       parts.eyes.push({ group: ojo, white: blanco, pupil: pupila, glow: brilloRojo, baseX: 0, baseY: -0.01 });
     });
@@ -215,22 +231,34 @@
     dientes.visible = !!spec.dientes;
     inner.add(dientes);
     parts.teeth = dientes;
-    /* Bracitos cortos con pivote en el hombro. */
+    /* Bracitos cortos con pivote en el hombro y codo articulado:
+       brazo + antebrazo con la misma longitud total de antes. */
     parts.arms = [];
     [-1, 1].forEach(function (sx) {
       var hombro = new THREE.Group();
       hombro.position.set(sx * 0.86, -0.18, 0.08);
       inner.add(hombro);
-      var brazo = mesh(sphere, piel, sx * 0.1, -0.24, 0, 0.17, 0.32, 0.17, hombro);
-      brazo.rotation.z = sx * 0.25;
+      var brazo = mesh(sphere, piel, sx * 0.05, -0.13, 0, 0.16, 0.22, 0.16, hombro);
+      brazo.rotation.z = sx * 0.22;
+      var codo = new THREE.Group();
+      codo.position.set(sx * 0.1, -0.27, 0);
+      hombro.add(codo);
+      var antebrazo = mesh(sphere, piel, sx * 0.02, -0.13, 0, 0.14, 0.2, 0.14, codo);
+      antebrazo.rotation.z = sx * 0.12;
       hombro.rotation.z = sx * 0.3;
-      parts.arms.push({ group: hombro, sx: sx });
+      parts.arms.push({ group: hombro, elbow: codo, sx: sx });
     });
-    /* Piecitos cortos. */
+    /* Piecitos cortos con pivote de tobillo: la zancada mueve el
+       pie adelante/atrás (eje z local = hacia donde mira) y lo
+       levanta solo en la fase de balanceo; en apoyo queda plano
+       empujando hacia atrás, sin deslizamiento aparente. */
     parts.feet = [];
     [-1, 1].forEach(function (sx) {
-      var pie = mesh(sphere, piel, sx * 0.4, -1.0, 0.2, 0.27, 0.16, 0.36);
-      parts.feet.push({ mesh: pie, sx: sx, baseY: -1.0 });
+      var tobillo = new THREE.Group();
+      tobillo.position.set(sx * 0.4, -0.88, 0.08);
+      inner.add(tobillo);
+      var pie = mesh(sphere, piel, 0, -0.12, 0.12, 0.27, 0.16, 0.36, tobillo);
+      parts.feet.push({ group: tobillo, mesh: pie, sx: sx, baseY: -0.88, baseZ: 0.08 });
     });
     /* Accesorios con identidad propia. */
     if (spec.mono) {
@@ -245,12 +273,16 @@
       parts.bow = mono;
     }
     if (spec.brote) {
-      var tallo = mesh(cyl, mat(0x2e8a4a, 0.7), 0, 1.04, 0, 0.03, 0.16, 0.03);
+      var brote = new THREE.Group();
+      brote.position.set(0, 0.97, 0);
+      inner.add(brote);
+      var tallo = mesh(cyl, mat(0x2e8a4a, 0.7), 0, 0.07, 0, 0.03, 0.16, 0.03, brote);
       tallo.rotation.z = 0.2;
       [-1, 1].forEach(function (sx) {
-        var hoja = mesh(sphere, mat(0x3fae5a, 0.7), sx * 0.11, 1.14, 0, 0.13, 0.06, 0.05);
+        var hoja = mesh(sphere, mat(0x3fae5a, 0.7), sx * 0.11, 0.17, 0, 0.13, 0.06, 0.05, brote);
         hoja.rotation.z = sx * 0.6;
       });
+      parts.sprout = brote;
     }
     if (spec.cuernos) {
       [-1, 1].forEach(function (sx) {
@@ -286,8 +318,62 @@
   }
 
   /* Movimiento vivo procedural (Liz Videos adaptado a 3D):
-     respiración, parpadeo, mirada, caminata en contramarcha,
-     saltos, brazos alzados, araña y reacciones. */
+     respiración, parpadeo irregular, mirada suavizada, caminata
+     y carrera en contramarcha con fase de apoyo (el pie apoyado
+     empuja hacia atrás plano y solo se levanta en el balanceo,
+     sin deslizamiento aparente), codos que se doblan, idle vivo
+     con microgestos, reacciones (opts.reaccion:
+     'susto'|'alegria'|'enojo'), squash & stretch (opts.squash,
+     opts.float) y movimiento secundario con resortes: moño de
+     Poulina, brote de Bou, cola y orejas del jabalí.
+     opts.gaitPhase (opcional): ángulo de zancada acumulado por
+     el juego según la velocidad real; si no viene, se usa el
+     tiempo como antes (compatibilidad total). */
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function smooth(v) { v = clamp01(v); return v * v * (3 - 2 * v); }
+  /* Ciclo de un pie: apoyo 55% (atrás plano, talón->punta) y
+     balanceo 45% (adelante con levantamiento). u en [0,1). */
+  function cicloPie(u) {
+    u = u - Math.floor(u);
+    if (u < 0.55) {
+      var a = u / 0.55;
+      return { z: 1 - 2 * a, lift: 0, pitch: -0.28 + 0.78 * smooth(a) };
+    }
+    var v = (u - 0.55) / 0.45;
+    return {
+      z: -1 + 2 * smooth(v),
+      lift: Math.pow(Math.sin(Math.PI * v), 0.8),
+      pitch: 0.5 - 0.78 * smooth(v),
+    };
+  }
+  function estado(u, t, fase) {
+    if (!u._anim) {
+      u._anim = {
+        lastT: t, lookX: 0, lookY: 0, walkBlend: 0, reac: 0, reacTipo: null,
+        seed: (Math.abs(Math.sin(fase * 12.9898 + (u.id || '').length * 78.233)) * 43758.5453) % 1,
+        nextBlink: t + 1.1, blinkStart: -9, doubleBlink: false,
+        bow: { a: 0, v: 0 }, sprout: { a: 0, v: 0 }, sproutX: { a: 0, v: 0 },
+        tail: { a: 0, v: 0 }, earL: { a: 0, v: 0 }, earR: { a: 0, v: 0 },
+      };
+    }
+    return u._anim;
+  }
+  function azar(st) { // mulberry32: parpadeo irregular pero estable
+    st.seed = (st.seed + 0.6180339887) % 1;
+    var x = Math.sin(st.seed * 127.1) * 43758.5453;
+    return x - Math.floor(x);
+  }
+  function resorte(sp, target, k, damp, dt) {
+    // Resorte semi-implícito en 2 subpasos: rebote elástico sin
+    // explotar si un frame llega tarde.
+    var h = dt / 2;
+    for (var i = 0; i < 2; i++) {
+      sp.v += ((target - sp.a) * k - sp.v * damp) * h;
+      sp.a += sp.v * h;
+    }
+    return sp.a;
+  }
+
   function animar(grupo, t, opts) {
     if (!grupo || !grupo.userData) return;
     opts = opts || {};
@@ -295,49 +381,171 @@
     var fase = opts.phase || 0;
     var quieto = !!opts.reducedMotion;
     var camina = opts.walk || 0; // 0 quieto, 1 caminando, 2 corriendo
-    var ritmo = camina >= 2 ? 13 : 9;
-    var paso = quieto ? 0 : Math.sin(t * ritmo + fase);
+    var corre = camina >= 2;
+    var st = estado(u, t, fase);
+    var dt = t - st.lastT;
+    if (!(dt > 0) || dt > 0.25) dt = 1 / 60;
+    st.lastT = t;
+    // Mezcla suave al arrancar/parar: los pies vuelven a neutro
+    // en vez de congelarse a media zancada.
+    st.walkBlend += ((camina && !quieto ? 1 : 0) - st.walkBlend) * (1 - Math.exp(-dt * 9));
+    var wb = quieto ? 0 : st.walkBlend;
+    var ritmo = corre ? 13.5 : 9;
+    var angulo = opts.gaitPhase !== undefined ? opts.gaitPhase : t * ritmo + fase;
+    var uCiclo = angulo / (Math.PI * 2);
+    var pieDer = cicloPie(uCiclo);       // sx = 1
+    var pieIzq = cicloPie(uCiclo + 0.5); // sx = -1, en contramarcha
     var respira = quieto ? 0 : Math.sin(t * 3.1 + fase) * 0.018;
+    var bob = wb * Math.abs(Math.sin(angulo)) * (corre ? 0.1 : 0.055);
+
+    /* Reacciones: se mezclan suave (opts.reaccionIntensidad 0..1). */
+    if (opts.reaccion) st.reacTipo = opts.reaccion;
+    var reacMeta = opts.reaccion ? clamp01(opts.reaccionIntensidad === undefined ? 1 : opts.reaccionIntensidad) : 0;
+    st.reac += (reacMeta - st.reac) * (1 - Math.exp(-dt * 11));
+    var reac = st.reac, tipo = st.reacTipo;
+    var susto = tipo === 'susto' ? reac : 0;
+    var alegria = tipo === 'alegria' ? reac : 0;
+    var enojo = tipo === 'enojo' ? reac : 0;
+
     if (u.body) {
-      var squash = respira + (camina && !quieto ? Math.abs(Math.sin(t * ritmo + fase)) * 0.03 : 0)
-        + (opts.squash || 0);
+      var squash = respira + wb * Math.abs(Math.sin(angulo)) * 0.028
+        + (opts.squash || 0) + (opts.float && !quieto ? Math.sin(t * 4.2 + fase) * 0.02 - 0.03 : 0)
+        - susto * 0.11 + enojo * 0.05
+        + (alegria && !quieto ? Math.sin(t * 10 + fase) * 0.045 * alegria : 0);
       u.body.scale.set(1 + squash, 1 - squash * 0.8, 0.9 + squash * 0.4);
       if (u.id === 'jabali') u.body.scale.set(1.05, 0.82 - squash, 0.74);
     }
     if (u.inner) {
-      u.inner.rotation.z = quieto ? 0 : Math.sin(t * (camina ? ritmo : 2.2) + fase) * (camina ? 0.045 : 0.02);
-      u.inner.position.y = (opts.origenCentro ? 0 : 1.08)
-        + (camina && !quieto ? Math.abs(Math.sin(t * ritmo + fase)) * 0.07 : 0);
+      var idleSway = quieto ? 0 : Math.sin(t * 1.7 + fase) * 0.016 + Math.sin(t * 0.53 + fase * 2) * 0.012;
+      u.inner.rotation.z = (quieto ? 0 : Math.sin(angulo) * 0.045 * wb) + idleSway * (1 - wb)
+        + (enojo && !quieto ? Math.sin(t * 38 + fase) * 0.012 * enojo : 0);
+      u.inner.rotation.x = wb * (corre ? 0.13 : 0.055) + enojo * 0.14 - susto * 0.08
+        + (opts.float && !quieto ? Math.sin(t * 2.6 + fase) * 0.05 : 0);
+      u.inner.rotation.y = quieto ? 0 : Math.sin(t * 0.41 + fase) * 0.07 * (1 - wb);
+      u.inner.position.y = (opts.origenCentro ? 0 : 1.08) + bob
+        + (quieto ? 0 : Math.sin(t * 3.1 + fase) * 0.012 * (1 - wb))
+        + (alegria && !quieto ? Math.abs(Math.sin(t * 10 + fase)) * 0.09 * alegria : 0)
+        + susto * 0.05;
+      var esc = 1 + susto * 0.05;
+      u.inner.scale.set(esc, 1 + susto * 0.07, esc);
     }
-    var parpadeo = (!quieto && ((t + fase) % 3.7) > 3.56 && !opts.scary) ? 0.1 : 1;
+    /* Parpadeo irregular (a veces doble), nunca con susto/araña. */
+    var parpadeo = 1;
+    if (!quieto && !opts.scary && !susto) {
+      if (t >= st.nextBlink) {
+        st.blinkStart = t;
+        if (!st.doubleBlink && azar(st) < 0.22) {
+          st.doubleBlink = true;
+          st.nextBlink = t + 0.34;
+        } else {
+          st.doubleBlink = false;
+          st.nextBlink = t + 1.6 + azar(st) * 3.2;
+        }
+      }
+      var bp = (t - st.blinkStart) / 0.18;
+      if (bp >= 0 && bp < 1) parpadeo = 1 - 0.9 * Math.sin(Math.PI * bp);
+    }
+    /* Mirada suavizada: las pupilas persiguen el objetivo. */
+    var lk = 1 - Math.exp(-dt * 10);
+    st.lookX += ((opts.lookX || 0) - st.lookX) * lk;
+    st.lookY += ((opts.lookY || 0) - st.lookY) * lk;
     (u.eyes || []).forEach(function (e) {
-      e.group.scale.y = parpadeo;
-      e.pupil.position.x = e.baseX + (opts.lookX || 0);
-      e.pupil.position.y = e.baseY + (opts.lookY || 0);
+      var ojoY = parpadeo * (1 + susto * 0.16) * (1 - enojo * 0.3) * (1 - alegria * 0.42);
+      e.group.scale.set(1 + susto * 0.1, Math.max(0.06, ojoY), 1);
+      e.group.rotation.y = st.lookX * 2.2;
+      var pup = 1 - susto * 0.28 + alegria * 0.08;
+      e.pupil.scale.set(0.225 * pup, 0.24 * pup, 0.11);
+      if (u.id === 'jabali') e.pupil.scale.set(0.085 * pup, 0.11 * pup, 0.05);
+      if (u.id === 'popo') e.pupil.scale.set(0.055 * pup, 0.07 * pup, 0.03);
+      e.pupil.position.x = e.baseX + st.lookX;
+      e.pupil.position.y = e.baseY + st.lookY + alegria * 0.02 - enojo * 0.015;
       if (e.glow) e.glow.visible = !!(opts.scary || u.spec.ojosRojos);
     });
-    (u.arms || []).forEach(function (a) {
-      var balanceo = 0;
-      if (opts.armsUp) balanceo = -2.4 + (quieto ? 0 : Math.sin(t * 10 + fase) * 0.25);
-      else if (opts.float) balanceo = -0.9 + (quieto ? 0 : Math.sin(t * 5 + fase) * 0.4);
-      else if (camina && !quieto) balanceo = paso * 0.65 * a.sx;
-      else if (!quieto) balanceo = Math.sin(t * 2.6 + fase) * 0.12 * a.sx;
-      a.group.rotation.x = balanceo * (opts.armsUp ? 1 : 1);
-      a.group.rotation.z = a.sx * (opts.armsUp ? 0.9 : 0.3);
+    (u.brows || []).forEach(function (b) {
+      b.mesh.rotation.z = Math.PI / 2 + b.sx * (0.5 + enojo * 0.45 - susto * 0.3);
+      b.mesh.position.y = 0.44 - enojo * 0.07 + susto * 0.08;
     });
+    (u.cheeks || []).forEach(function (c) {
+      var cs = 1 + alegria * 0.45;
+      c.scale.set(0.18 * cs, 0.11 * cs, 0.08);
+    });
+    /* Brazos en contramarcha con codo: el brazo va opuesto al
+       pie de su lado; el codo se dobla más al correr, al flotar
+       (brazada) y en las reacciones. Idle vivo: balanceo suave
+       desfasado y un microgesto ocasional de un brazo. */
+    (u.arms || []).forEach(function (a) {
+      var pie = a.sx > 0 ? pieDer : pieIzq;
+      var gesto = (!quieto && !camina && a.sx > 0)
+        ? Math.pow(Math.max(0, Math.sin(t * 0.37 + fase * 3)), 8) : 0;
+      var balanceo, codo;
+      if (opts.armsUp || alegria > 0.4) {
+        balanceo = -2.4 + (quieto ? 0 : Math.sin(t * 10 + fase + a.sx) * 0.28);
+        codo = -0.35 + (quieto ? 0 : Math.sin(t * 10 + fase + a.sx * 2) * 0.3);
+      } else if (susto > 0.3) {
+        balanceo = -1.9 * susto;
+        codo = -0.15;
+      } else if (opts.float) {
+        balanceo = -0.9 + (quieto ? 0 : Math.sin(t * 5 + fase + (a.sx > 0 ? 0 : Math.PI)) * 0.45);
+        codo = -0.55 + (quieto ? 0 : Math.cos(t * 5 + fase + (a.sx > 0 ? 0 : Math.PI)) * 0.35);
+      } else if (enojo > 0.3) {
+        balanceo = 0.55 * enojo; // brazos atrás, puños apretados
+        codo = -1.15 * enojo;
+      } else {
+        var idle = quieto ? 0 : Math.sin(t * 2.6 + fase + (a.sx > 0 ? 0 : 1.3)) * 0.11 - gesto * 1.5;
+        balanceo = idle * (1 - wb) + pie.z * (corre ? 0.85 : 0.6) * wb;
+        codo = (-0.18 - gesto * 0.9) * (1 - wb)
+          + (-(corre ? 0.75 : 0.4) - Math.max(0, -pie.z) * 0.35) * wb;
+      }
+      a.group.rotation.x = balanceo;
+      a.group.rotation.z = a.sx * ((opts.armsUp || alegria > 0.4) ? 0.9 : 0.3 + susto * 0.55 - enojo * 0.12);
+      if (a.elbow) a.elbow.rotation.x = codo;
+    });
+    /* Pies: zancada con apoyo/balanceo; flotando patalean suave
+       hacia atrás; en susto se encogen, en alegría saltan. */
     (u.feet || []).forEach(function (f) {
-      var levanta = camina && !quieto ? Math.max(0, paso * f.sx) * 0.17 : 0;
-      f.mesh.position.y = f.baseY + levanta;
-      f.mesh.rotation.x = camina && !quieto ? -paso * f.sx * 0.35 : 0;
+      var pie = f.sx > 0 ? pieDer : pieIzq;
+      var amp = corre ? 0.46 : 0.38;
+      var z = pie.z * amp * wb;
+      var lift = pie.lift * (corre ? 0.3 : 0.2) * wb;
+      var pitch = pie.pitch * wb;
+      if (opts.float && !quieto) {
+        z = -0.14 + Math.sin(t * 5 + fase + (f.sx > 0 ? 0 : Math.PI)) * 0.13;
+        lift = 0.05 + Math.cos(t * 5 + fase + (f.sx > 0 ? 0 : Math.PI)) * 0.05;
+        pitch = 0.55;
+      }
+      f.group.position.set(f.sx * 0.4, f.baseY + lift + susto * 0.07, f.baseZ + z - susto * 0.08);
+      f.group.rotation.x = pitch;
       f.mesh.visible = !opts.hideFeet;
     });
-    if (u.bow) u.bow.rotation.z = quieto ? 0 : Math.sin(t * (camina ? ritmo : 3) + fase) * 0.14;
-    if (u.mouthLine) u.mouthLine.visible = !opts.mouthOpen;
+    /* Movimiento secundario con resortes (persiguen al cuerpo
+       con rebote elástico y un poco de retraso). */
+    if (u.bow) {
+      var bowTarget = quieto ? 0
+        : Math.sin(angulo) * 0.16 * wb + Math.sin(t * 3 + fase) * 0.07 * (1 - wb)
+          + susto * 0.35 + (alegria ? Math.sin(t * 10 + fase) * 0.22 * alegria : 0);
+      u.bow.rotation.z = resorte(st.bow, bowTarget, 90, 7, dt);
+      u.bow.rotation.x = Math.sin(t * 4.4 + fase) * 0.08 * (quieto ? 0 : 1);
+    }
+    if (u.sprout) {
+      var sproutTarget = quieto ? 0
+        : -Math.sin(angulo) * 0.2 * wb + Math.sin(t * 2.3 + fase) * 0.09 * (1 - wb)
+          - susto * 0.4 + enojo * 0.25;
+      u.sprout.rotation.z = resorte(st.sprout, sproutTarget, 70, 6, dt);
+      u.sprout.rotation.x = resorte(st.sproutX,
+        quieto ? 0 : Math.cos(angulo) * 0.14 * wb + (opts.float ? -0.25 : 0), 70, 6, dt);
+    }
+    var bocaAbierta = !!opts.mouthOpen || susto > 0.35 || alegria > 0.45;
+    if (u.mouthLine) {
+      u.mouthLine.visible = !bocaAbierta;
+      u.mouthLine.scale.set(0.026, 0.22 * (1 + enojo * 0.5), 0.022);
+      u.mouthLine.rotation.z = Math.PI / 2 + enojo * 0.18;
+    }
     if (u.mouthOpen) {
-      u.mouthOpen.visible = !!opts.mouthOpen;
-      if (opts.mouthOpen && !quieto) {
-        var abre = 0.85 + Math.sin(t * 6 + fase) * 0.18;
-        u.mouthOpen.scale.set(0.14 * abre, 0.17 * abre, 0.07);
+      u.mouthOpen.visible = bocaAbierta;
+      if (bocaAbierta) {
+        var abre = quieto ? 1 : 0.85 + Math.sin(t * 6 + fase) * 0.18;
+        var ancho = alegria > 0.45 ? 1.45 : susto > 0.35 ? 0.8 : 1;
+        u.mouthOpen.scale.set(0.14 * abre * ancho, 0.17 * abre * (susto > 0.35 ? 1.25 : 1), 0.07);
       }
     }
     if (u.teeth) u.teeth.visible = !!(opts.scary || u.spec.dientes);
@@ -351,12 +559,38 @@
         });
       }
     }
-    if (u.legs) { // jabalí: trote diagonal
+    if (u.legs) { // jabalí: trote diagonal con rodillas
       u.legs.forEach(function (leg, li) {
-        leg.rotation.z = quieto || !camina ? 0 : Math.sin(t * 11 + fase + (li === 0 || li === 3 ? 0 : Math.PI)) * 0.5;
+        var pie = (li === 0 || li === 3) ? pieDer : pieIzq;
+        leg.hip.rotation.z = pie.z * 0.55 * wb + enojo * (leg.front ? -0.18 : 0.12);
+        // Rodilla delantera dobla hacia atrás al levantar; el
+        // corvejón trasero dobla al contrario.
+        leg.knee.rotation.z = (leg.front ? -1 : 1) * pie.lift * 0.75 * wb
+          + (leg.front ? 0.06 : -0.06);
       });
     }
-    if (u.tail) u.tail.rotation.x = quieto ? 0 : Math.sin(t * 6 + fase) * 0.4;
+    if (u.ears) {
+      u.ears.forEach(function (e) {
+        var sp = e.sx > 0 ? st.earR : st.earL;
+        var target = quieto ? 0
+          : Math.sin(angulo + (e.sx > 0 ? 0 : 0.7)) * 0.22 * wb
+            + Math.sin(t * 2.1 + fase + e.sx) * 0.06 * (1 - wb)
+            - enojo * 0.5 + susto * 0.3; // enojo: orejas atrás
+        e.group.rotation.z = resorte(sp, target, 110, 8, dt);
+        e.group.rotation.x = e.sx * (0.12 + enojo * 0.2);
+      });
+    }
+    if (u.tail) {
+      var tailTarget = quieto ? 0
+        : Math.sin(t * (camina ? 11 : 6) + fase) * (camina ? 0.35 : 0.5) + enojo * 0.4;
+      u.tail.rotation.x = resorte(st.tail, tailTarget, 80, 6.5, dt);
+      u.tail.rotation.z = quieto ? 0 : Math.cos(t * 7 + fase) * 0.18;
+    }
+    if (u.id === 'popo' && u.inner && !quieto) {
+      // Coleccionable: flota y se balancea para que se note.
+      u.inner.rotation.y = Math.sin(t * 1.4 + fase) * 0.45;
+      u.inner.position.y += Math.sin(t * 2.8 + fase) * 0.05;
+    }
   }
 
   var api = { BIBLIA: BIBLIA, PALETA_POUCITOS: PALETA_POUCITOS, crear: crear, animar: animar };

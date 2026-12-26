@@ -487,9 +487,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 2.0.0 en package.json', pkg.version === '2.0.0', pkg.version);
+check('versión 2.1.0 en package.json', pkg.version === '2.1.0', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 2.0.0 visible en pantallas', indexHtml3d.includes('v2.0.0') && !indexHtml3d.includes('v1.9.0'));
+check('versión 2.1.0 visible en pantallas', indexHtml3d.includes('v2.1.0') && !indexHtml3d.includes('v2.0.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -676,7 +676,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v2.0.0'));
+  indexHtml3d.includes('v2.1.0'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -730,7 +730,7 @@ check('la capa 3D carga antes que game.js y Three.js va local',
 
 /* ---------- Fase 3 v1.8.0: rendimiento medido ---------- */
 section('Fase 3 v1.8.0: instancing, precompilación y presupuestos');
-const regresoSrc = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+const regresoSrc = fs.readFileSync(path.join(root, "www/regreso3d.js"), "utf8");
 const venganzaSrc = fs.readFileSync(path.join(root, 'www/venganza3d.js'), 'utf8');
 const arq = fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8');
 // Presupuesto medido en playtest headless WebGL (844x390): Regreso N7
@@ -856,6 +856,19 @@ check('PERSONAJES.md documenta la biblia en español',
   bibliaDoc.includes('Jabalí naranja') && bibliaDoc.includes('contramarcha'));
 check('sin luces dinámicas extra en la fábrica de personajes',
   !personajesSrc.includes('PointLight') && !personajesSrc.includes('SpotLight'));
+
+/* ---------- v2.1.0: movimiento, casa ampliada, picos ---------- */
+section('v2.1.0: movimiento vivo, casa ampliada y picos 3D');
+check('movimiento con apoyo/balanceo, codo y reacciones',
+  personajesSrc.includes('cicloPie') && personajesSrc.includes('reaccion') &&
+  personajesSrc.includes('resorte') && personajesSrc.includes('gaitPhase'));
+const regresoSrc210 = fs.readFileSync(path.join(root, "www/regreso3d.js"), "utf8");
+check('picos con base, franja de aviso y puntas brillantes',
+  regresoSrc210.includes("metalBright") && regresoSrc210.includes("franja"));
+const venganzaSrc210 = fs.readFileSync(path.join(root, 'www/venganza3d.js'), 'utf8');
+check('casa ampliada con estudio y patio recorribles',
+  venganzaSrc210.includes('estudio') && venganzaSrc210.includes('patio') &&
+  venganzaSrc210.includes('resolveCamera'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);
