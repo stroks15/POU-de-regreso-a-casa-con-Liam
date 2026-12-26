@@ -641,3 +641,32 @@ button:active{filter:brightness(1.12)}
 .btn-green:active,.btn-yellow:active,.play-btn:active,.mode-card:active{transform:translateY(2px) scale(.98)}
 .veng-action-btn:active,.veng-btn:active{transform:scale(.94);filter:brightness(1.18)}
 #regreso3d-wrap canvas,#veng3d-wrap canvas{animation:pantallaEntra .35s ease both}
+
+/* v2.3.2: pantalla completa con notch/cámara frontal, sin línea
+   blanca. El fondo del juego cubre también el recorte
+   (viewport-fit=cover en index.html + cutout shortEdges en
+   Android); solo HUD, controles y paneles se apartan con
+   safe-area para que la cámara no tape ningún botón. */
+:root{
+  --safe-top:env(safe-area-inset-top,0px);
+  --safe-right:env(safe-area-inset-right,0px);
+  --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-left:env(safe-area-inset-left,0px);
+}
+html,body{background:#2aa9f2}
+#game-shell{width:100vw;height:100vh;height:100dvh;background:linear-gradient(#2aa9f2,#7ed0f7)}
+#game-frame{background:#2aa9f2}
+/* Controles: su % se calcula dentro del área segura, así el botón
+   de la esquina nunca queda bajo la cámara en horizontal. */
+.controls{left:var(--safe-left);right:var(--safe-right);top:var(--safe-top);bottom:var(--safe-bottom)}
+#hud{padding:calc(4px + var(--safe-top)) calc(8px + var(--safe-right)) 4px calc(8px + var(--safe-left))}
+.overlay{padding:calc(54px + var(--safe-top)) calc(16px + var(--safe-right)) calc(16px + var(--safe-bottom)) calc(16px + var(--safe-left))}
+.selector-overlay{padding-top:calc(16px + var(--safe-top))}
+.mode-overlay{padding:calc(8px + var(--safe-top)) calc(12px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(12px + var(--safe-left))}
+.back-small{top:calc(8px + var(--safe-top));left:calc(10px + var(--safe-left))}
+.air-wrap{top:calc(48px + var(--safe-top));left:calc(8px + var(--safe-left))}
+.globo-badge{top:calc(52px + var(--safe-top));left:calc(10px + var(--safe-left))}
+.rotate-hint,.hint-bar{top:calc(52px + var(--safe-top))}
+.edit-hint{bottom:calc(12px + var(--safe-bottom))}
+.veng3d-status{bottom:calc(10px + var(--safe-bottom))}
+.veng-panel{max-width:calc(100% - var(--safe-left) - var(--safe-right))}
