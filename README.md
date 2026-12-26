@@ -1,5 +1,7 @@
 # Pou: dos juegos en una app
 
+**v2.0.0.** Personajes reconstruidos en 3D con movimiento desde la referencia «POU 3D» de Edgar (biblia en [`PERSONAJES.md`](PERSONAJES.md), fábrica compartida `www/personajes3d.js`): Pou durazno de ojos enormes pegados y boca en línea, y cada personaje —Bou, Poulina, Poucitos, jefe, jabalí, popó— con diseño y color propio, caminando con brazos/pies en contramarcha, parpadeo y respiración en ambos juegos.
+
 **v1.9.0.** Al abrir la app siempre se pregunta **«¿Qué quieres jugar?»** y se elige entre dos juegos totalmente separados (pantallas, bucle y guardado propios), dentro de la misma APK:
 
 1. **Pou de regreso a casa con Liam** — el plataformas de 24 niveles descrito abajo, ahora en **3D real 2.5D** (ver su sección).

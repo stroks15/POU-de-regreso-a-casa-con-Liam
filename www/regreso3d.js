@@ -475,39 +475,11 @@
   }
 
   function pouMesh() {
-    var g = new THREE.Group();
-    // Cuerpo gota (lathe): panza ancha abajo, punta suave arriba.
-    var pts = [];
-    var profile = [[0.01, -1], [0.55, -0.94], [0.88, -0.72], [1, -0.35], [0.97, 0.05],
-      [0.82, 0.42], [0.58, 0.72], [0.3, 0.92], [0.01, 1]];
-    profile.forEach(function (p) { pts.push(new THREE.Vector2(p[0], p[1])); });
-    var body = new THREE.Mesh(new THREE.LatheGeometry(pts, 26), MAT.pou);
-    body.castShadow = true;
-    g.add(body);
-    var belly = mesh(GEO.sphere, MAT.pouBelly, 0, -0.42, 0.62, 0.58, 0.5, 0.42);
-    g.add(belly);
-    var cheekL = mesh(GEO.sphereLow, MAT.cheek, -0.62, -0.08, 0.78, 0.2, 0.13, 0.1);
-    var cheekR = mesh(GEO.sphereLow, MAT.cheek, 0.62, -0.08, 0.78, 0.2, 0.13, 0.1);
-    g.add(cheekL); g.add(cheekR);
-    function eye(dx) {
-      var e = new THREE.Group();
-      var white = mesh(GEO.sphere, MAT.white, 0, 0, 0, 0.21, 0.26, 0.14);
-      var pupil = mesh(GEO.sphereLow, MAT.black, 0, 0.02, 0.11, 0.1, 0.13, 0.06);
-      var shine = mesh(GEO.sphereLow, MAT.white, 0.04, 0.08, 0.16, 0.035, 0.035, 0.02);
-      e.add(white); e.add(pupil); e.add(shine);
-      e.position.set(dx, 0.18, 0.82);
-      e.userData.pupil = pupil;
-      return e;
-    }
-    var eyeL = eye(-0.34), eyeR = eye(0.34);
-    g.add(eyeL); g.add(eyeR);
-    var mouth = mesh(GEO.sphereLow, MAT.mouth, 0, -0.3, 0.88, 0.13, 0.09, 0.05);
-    g.add(mouth);
-    var footL = mesh(GEO.sphereLow, MAT.pou, -0.42, -0.98, 0.25, 0.3, 0.14, 0.42);
-    var footR = mesh(GEO.sphereLow, MAT.pou, 0.42, -0.98, 0.25, 0.3, 0.14, 0.42);
-    footL.castShadow = footR.castShadow = true;
-    g.add(footL); g.add(footR);
-    // Burbujas al flotar como globo.
+    // Pou exacto de la referencia de Edgar (biblia en personajes3d.js).
+    var g = window.Personajes3D.crear(THREE, 'pou', {
+      origen: 'centro',
+      mat: function (color) { return std2(color); },
+    });
     var bubbles = new THREE.Group();
     var r = rng(555);
     for (var i = 0; i < 9; i++) {
@@ -520,51 +492,17 @@
     }
     bubbles.visible = false;
     g.add(bubbles);
-    g.userData = { body: body, eyeL: eyeL, eyeR: eyeR, mouth: mouth, footL: footL, footR: footR, bubbles: bubbles };
+    g.userData.bubbles = bubbles;
     return g;
   }
 
   function boarMesh() {
-    var g = new THREE.Group();
-    var body = mesh(GEO.sphere, MAT.boar, 0, 0, 0, 26, 21, 19);
-    body.castShadow = true;
-    g.add(body);
-    var belly = mesh(GEO.sphere, std2(0xffc9a0), 0, -9, 9, 19, 13, 12);
-    g.add(belly);
-    var snout = mesh(GEO.cylinder, MAT.boarDark, 24, -3, 4, 9, 12, 9);
-    snout.rotation.z = Math.PI / 2;
-    snout.castShadow = true;
-    g.add(snout);
-    [-4, 4].forEach(function (dz) {
-      g.add(mesh(GEO.sphereLow, MAT.black, 30, -3, 4 + dz, 2.2, 2.2, 2.2));
+    // Jabalí naranja de la biblia compartida, a la escala del nivel.
+    var g = window.Personajes3D.crear(THREE, 'jabali', {
+      origen: 'centro',
+      mat: function (color) { return std2(color); },
     });
-    [-11, 11].forEach(function (dz) {
-      var ear = mesh(GEO.cone, MAT.boarDark, 8, 20, dz * 0.8, 7, 14, 5);
-      ear.rotation.z = -0.35;
-      g.add(ear);
-      var eye = mesh(GEO.sphereLow, MAT.black, 17, 7, dz, 3.4, 4.2, 2.4);
-      g.add(eye);
-      var tusk = mesh(GEO.cone, MAT.white, 22, -12, dz * 0.75, 3, 11, 3);
-      tusk.rotation.z = -0.5;
-      g.add(tusk);
-    });
-    var r = rng(808);
-    for (var i = 0; i < 6; i++) { // manchas
-      var spot = mesh(GEO.sphereLow, MAT.boarSpot,
-        -16 + r() * 26, 6 + r() * 12, 13 + r() * 4, 5 + r() * 4, 3.4, 2);
-      g.add(spot);
-    }
-    var legs = [];
-    [[-15, 10], [15, 10], [-15, -10], [15, -10]].forEach(function (p) {
-      var leg = mesh(GEO.cylinder, MAT.boarDark, p[0], -22, p[1], 5, 15, 5);
-      leg.castShadow = true;
-      legs.push(leg);
-      g.add(leg);
-    });
-    var tail = mesh(new THREE.TorusGeometry(7, 2.2, 8, 16), MAT.boarDark, -27, 4, 0);
-    tail.rotation.y = Math.PI / 2;
-    g.add(tail);
-    g.userData.legs = legs;
+    g.scale.setScalar(25);
     return g;
   }
 
@@ -1114,9 +1052,8 @@
       m.position.set(X(en.x + en.w / 2), Y(en.y + en.h / 2) + 4, 2);
       var dir = Math.cos(t * en.speed + (en.phase || 0)) >= 0 ? 1 : -1;
       m.rotation.y = dir > 0 ? 0 : Math.PI;
-      var trot = reduced ? 0 : Math.sin(t * 11 + (en.phase || 0)) * 0.5;
-      m.userData.legs.forEach(function (leg, li) {
-        leg.rotation.z = (li % 2 ? trot : -trot);
+      window.Personajes3D.animar(m, t, {
+        walk: 1, phase: en.phase || 0, reducedMotion: reduced, origenCentro: true,
       });
       m.position.y += reduced ? 0 : Math.abs(Math.sin(t * 11 + (en.phase || 0))) * 2.4;
     });
@@ -1224,22 +1161,20 @@
         : Math.max(-0.14, Math.min(0.14, player.vx / 2400)) * (snap.floatMode ? 1.6 : 1);
       pou.rotation.y = (player.face || 1) * 0.16;
       var u = pou.userData;
-      var blink = (!reduced && (t % 3.7) > 3.56) ? 0.12 : 1;
-      u.eyeL.scale.y = blink; u.eyeR.scale.y = blink;
-      var lookX = Math.max(-0.07, Math.min(0.07, player.vx / 2600));
-      var lookY = Math.max(-0.06, Math.min(0.06, -player.vy / 5200));
-      u.eyeL.userData.pupil.position.x = lookX;
-      u.eyeR.userData.pupil.position.x = lookX;
-      u.eyeL.userData.pupil.position.y = 0.02 + lookY;
-      u.eyeR.userData.pupil.position.y = 0.02 + lookY;
-      // Boca abierta al apretarse bajo una base, como la imagen.
-      var squeezed = snap.floatMode && squash > 0.35;
-      u.mouth.scale.set(squeezed ? 0.17 : 0.13, squeezed ? 0.19 : 0.09, 0.05);
       var walking = player.ground && Math.abs(player.vx) > 24 && !snap.floatMode;
-      var step = walking && !reduced ? Math.sin(snap.walkPhase || 0) : 0;
-      u.footL.position.y = -0.98 + Math.max(0, step) * 0.16;
-      u.footR.position.y = -0.98 + Math.max(0, -step) * 0.16;
-      u.footL.visible = u.footR.visible = !snap.floatMode;
+      // Movimiento vivo de la biblia: brazos/pies en contramarcha,
+      // parpadeo, respiración, mirada y boca al apretarse.
+      window.Personajes3D.animar(pou, t, {
+        walk: walking ? (Math.abs(player.vx) > 260 ? 2 : 1) : 0,
+        phase: snap.walkPhase || 0,
+        reducedMotion: reduced,
+        origenCentro: true,
+        float: !!snap.floatMode,
+        hideFeet: !!snap.floatMode,
+        mouthOpen: (snap.floatMode && squash > 0.35) || snap.celebrating,
+        lookX: Math.max(-0.07, Math.min(0.07, player.vx / 2600)),
+        lookY: Math.max(-0.06, Math.min(0.06, -player.vy / 5200)),
+      });
       u.bubbles.visible = !!snap.floatMode;
       if (snap.floatMode && !reduced) {
         u.bubbles.children.forEach(function (b) {

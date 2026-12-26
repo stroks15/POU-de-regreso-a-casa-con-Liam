@@ -1,13 +1,15 @@
-/* La venganza de Pou — PRIMERA PERSONA 3D REAL (v1.9.0, modo Torre POU.EXE).
+/* La venganza de Pou — PRIMERA PERSONA 3D REAL (v2.0.0, personajes 3D de la referencia + modo Torre POU.EXE).
    Inspirado en el original «BOU: Trapped Within»: cuidar a Bou en
    una casa cerrada que se corrompe por días y escapar de noche.
    Three.js empaquetado local (www/vendor/three.min.js, MIT, sin CDN:
    la APK funciona offline). Modelos procedurales por código.
    Si WebGL no está disponible, se juega la versión 2D anterior
    (www/venganza.js), que se conserva como respaldo.
-   Identidad bloqueada (biblia): Bou = gota café claro, ojos grandes,
-   mejillas rosas; Poulina = gota amarillo pastel con pestañas y
-   moño rosa; mutación = ojos brillantes, dientes y patas de araña.
+   Identidad bloqueada (biblia en www/personajes3d.js y
+   PERSONAJES.md): familia Pou de la referencia de Edgar — ojos
+   enormes pegados, boca en línea, brazos/pies cortos — cada uno
+   con color y diseño propio; mutación = ojos rojos, dientes y
+   patas de araña. Movimiento procedural vivo (Liz Videos).
    Terror suave, sin gore. Todo el texto visible en español. */
 (() => {
 'use strict';
@@ -901,7 +903,7 @@ function showPanels() {
 let renderer = null, scene = null, camera = null, threeOK = false;
 let compiledScenes = 0;
 const tmpFwd = typeof THREE !== 'undefined' ? new THREE.Vector3() : null;
-let bouMesh = null, poulinaMesh = null, poopMesh = null, carMesh = null;
+let bouMesh = null, poulinaMesh = null, bossMesh = null, poopMesh = null, carMesh = null;
 let marker = null, flashlight = null, hemi = null, sun = null, roomLights = [];
 let collectMeshes = [], webGroup = null, stainGroup = null, boxMesh = null;
 let batteryMesh = null, wheelsMesh = null, noteMesh = null, ballMesh = null;
@@ -937,66 +939,16 @@ function sph(r, color, x, y, z, parent) {
   m.position.set(x, y, z); m.castShadow = true;
   (parent || scene).add(m); return m;
 }
-/* Bou/Poulina: gota 3D con identidad bloqueada + mutación araña. */
-function makePou(color, scale, opts) {
-  opts = opts || {};
-  const g = new THREE.Group();
-  const body = sph(0.42, color, 0, 0.46, 0, g);
-  body.scale.set(1, 1.18, 0.92);
-  const belly = sph(0.3, 0xf7e3c2, 0, 0.36, 0.2, g);
-  belly.scale.set(0.85, 1.05, 0.55);
-  const eyes = [];
-  for (const sx of [-1, 1]) {
-    const white = sph(0.105, 0xffffff, sx * 0.16, 0.68, 0.34, g);
-    white.scale.set(1, 1.15, 0.55);
-    const pupil = sph(0.05, 0x1a1210, sx * 0.16, 0.68, 0.43, g);
-    pupil.scale.z = 0.5;
-    sph(0.018, 0xffffff, sx * 0.16 + 0.02, 0.72, 0.47, g);
-    const cheek = sph(0.07, 0xf2a0a0, sx * 0.3, 0.5, 0.3, g);
-    cheek.scale.set(1, 0.7, 0.4);
-    const foot = sph(0.13, color, sx * 0.2, 0.07, 0.12, g);
-    foot.scale.set(1.15, 0.5, 1.3);
-    if (opts.lashes) for (let i = 0; i < 3; i++) {
-      const lash = box(0.015, 0.07, 0.015, 0x2a1a12, sx * (0.1 + i * 0.055), 0.82, 0.38, g);
-      lash.rotation.z = sx * (0.5 - i * 0.35);
-    }
-    eyes.push({ white, pupil });
-  }
-  const mouth = sph(0.11, 0x6e2a1a, 0, 0.44, 0.36, g);
-  mouth.scale.set(1.25, 0.75, 0.45);
-  const teeth = new THREE.Group();
-  for (let i = 0; i < 6; i++) {
-    const t = new THREE.Mesh(geo('tooth', () => new THREE.ConeGeometry(0.028, 0.11, 6)), mat(0xfff6dd, 0.4));
-    t.position.set(-0.11 + i * 0.044, 0.47, 0.43);
-    t.rotation.x = Math.PI;
-    teeth.add(t);
-  }
-  teeth.visible = false; g.add(teeth);
-  if (opts.bow) {
-    for (const sx of [-1, 1]) {
-      const wing = sph(0.09, 0xf26aa0, sx * 0.1, 1.02, 0.05, g);
-      wing.scale.set(1.3, 0.75, 0.5); wing.rotation.z = sx * 0.5;
-    }
-    sph(0.05, 0xd94f86, 0, 1.02, 0.08, g);
-  }
-  /* Patas de araña articuladas (mutación). */
-  const legs = new THREE.Group();
-  const legJoints = [];
-  for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
-    const hip = new THREE.Group();
-    hip.position.set(sx * 0.34, 0.52, -0.3 + i * 0.2);
-    const upper = cyl(0.035, 0.045, 0.85, 0x3a2418, sx * 0.36, 0.18, 0, hip, 8);
-    upper.rotation.z = sx * 1.15;
-    const knee = new THREE.Group();
-    knee.position.set(sx * 0.72, 0.36, 0);
-    const lower = cyl(0.025, 0.012, 0.95, 0x2a1a10, sx * 0.1, -0.42, 0, knee, 8);
-    lower.rotation.z = sx * 0.22;
-    hip.add(knee); legs.add(hip);
-    legJoints.push({ hip, knee, sx, i });
-  }
-  legs.visible = false; g.add(legs);
-  g.scale.setScalar(scale || 1);
-  g.userData = { body, belly, eyes, mouth, teeth, legs, legJoints, baseScale: scale || 1 };
+/* Personaje de la biblia compartida (personajes3d.js): identidad
+   bloqueada de la referencia, color/diseño propio por personaje.
+   La escala histórica (1 = Bou de día) se conserva: la fábrica
+   mide ~2,16 de alto y aquí se aplica la mitad. */
+function makePou(id, scale) {
+  const g = window.Personajes3D.crear(THREE, id, {
+    mat: (color, rough) => mat(color, rough),
+  });
+  g.userData.baseScale = scale || 1;
+  g.scale.setScalar((scale || 1) * 0.5);
   scene.add(g);
   return g;
 }
@@ -1090,8 +1042,9 @@ function buildHouse() {
   }
   scene.add(webGroup); scene.add(stainGroup);
   /* Personajes y objetos clave. */
-  bouMesh = makePou(0xd99b66, 1);
-  poulinaMesh = makePou(0xf5d76e, 0.82, { lashes: true, bow: true });
+  bouMesh = makePou('bou', 1);
+  bossMesh = makePou('jefe', 2.1); bossMesh.visible = false;
+  poulinaMesh = makePou('poulina', 0.82);
   poopMesh = makePoop(2.6); poopMesh.visible = false;
   carMesh = makeCar();
   ballMesh = sph(0.34, 0xffffff, STATIONS.ball.x, 0.34, STATIONS.ball.z);
@@ -1140,13 +1093,14 @@ function buildHouse() {
      presupuesto móvil; el original usa 321 luces de ojos). */
   towerMeshes = [];
   for (let i = 0; i < 8; i++) {
-    const m = makePou(0xc98a5a, 0.72);
-    for (const sx of [-1, 1]) {
-      const glow = sph(0.055, 0xff2222, sx * 0.16, 0.68, 0.46, m);
-      glow.material = new THREE.MeshBasicMaterial({ color: 0xff2a2a });
-      glow.castShadow = false;
-    }
+    const m = window.Personajes3D.crear(THREE, 'poucito', {
+      color: window.Personajes3D.PALETA_POUCITOS[i],
+      mat: (color, rough) => mat(color, rough),
+    });
+    m.userData.baseScale = 0.72;
+    m.scale.setScalar(0.36);
     m.visible = false;
+    scene.add(m);
     towerMeshes.push(m);
   }
   towerLamps = new THREE.Group();
@@ -1169,20 +1123,10 @@ function buildHouse() {
   }
 }
 function makePoop(scale) {
-  const g = new THREE.Group();
-  const tiers = [[0.34, 0.16], [0.26, 0.36], [0.17, 0.54], [0.09, 0.7]];
-  for (const [r, y] of tiers) {
-    const t = sph(r, 0x7a4a26, 0, y, 0, g);
-    t.scale.y = 0.72;
-  }
-  for (const sx of [-1, 1]) {
-    sph(0.055, 0xffffff, sx * 0.11, 0.42, 0.22, g);
-    sph(0.028, 0x1a1210, sx * 0.11, 0.42, 0.27, g);
-  }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.09, 0.02, 8, 16, Math.PI), mat(0x3a2410));
-  smile.position.set(0, 0.3, 0.25); smile.rotation.z = Math.PI;
-  g.add(smile);
-  g.scale.setScalar(scale || 1);
+  const g = window.Personajes3D.crear(THREE, 'popo', {
+    mat: (color, rough) => mat(color, rough),
+  });
+  g.scale.setScalar((scale || 1) * 0.55);
   scene.add(g);
   return g;
 }
@@ -1303,36 +1247,24 @@ function buildFurniture() {
     leaf.scale.set(0.45, 1.25, 0.45); leaf.rotation.z = Math.cos(i) * 0.55;
   }
 }
-/* Animación viva: respiración, parpadeo, mirada, squash, patas. */
+/* Animación viva compartida: respiración, parpadeo, mirada,
+   brazos/pies en contramarcha, araña y reacciones. */
 function animatePou(mesh, x, z, opts) {
   if (!mesh) return;
-  const u = mesh.userData;
-  const t = elapsed;
-  const hop = opts.hop ? Math.abs(Math.sin(t * 7 + (opts.phase || 0))) * 0.14 : 0;
+  const hop = opts.hop && !REDUCED_MOTION ? Math.abs(Math.sin(elapsed * 7 + (opts.phase || 0))) * 0.14 : 0;
   mesh.position.set(x, hop, z);
-  const targetScale = opts.scale || u.baseScale;
-  mesh.scale.setScalar(targetScale);
-  const squash = REDUCED_MOTION ? 0 : Math.sin(t * 3.2 + (opts.phase || 0)) * 0.035 + (opts.hop ? Math.sin(t * 14) * 0.05 : 0);
-  u.body.scale.set(1 + squash, 1.18 - squash, 0.92 + squash * 0.5);
-  const blink = (t + (opts.phase || 0)) % 3.7 < 0.12 ? 0.12 : 1;
-  const lookX = clamp((S.player.x - x) * 0.03, -0.035, 0.035);
-  const lookY = clamp((1.5 - 0.7) * 0.02, -0.02, 0.03);
-  for (const e of u.eyes) {
-    e.white.scale.y = 1.15 * blink;
-    e.pupil.position.x = (e.white.position.x) + lookX;
-    e.pupil.position.y = 0.68 + lookY;
-    e.pupil.material = mat(opts.scary ? 0xc81e1e : 0x1a1210, 0.4);
-  }
-  u.teeth.visible = !!opts.scary;
-  u.mouth.scale.set(opts.scary ? 1.7 : 1.25, opts.scary ? 1.25 : 0.75 + Math.sin(t * 5) * 0.08, 0.45);
-  u.legs.visible = !!opts.spider;
-  if (opts.spider) {
-    for (const j of u.legJoints) {
-      const swing = REDUCED_MOTION ? 0 : Math.sin(t * 9 + j.i * 1.7 + (j.sx > 0 ? Math.PI : 0)) * 0.32;
-      j.hip.rotation.y = swing;
-      j.knee.rotation.z = j.sx * (0.25 + Math.cos(t * 9 + j.i * 1.7) * 0.18);
-    }
-  }
+  mesh.scale.setScalar((opts.scale || mesh.userData.baseScale || 1) * 0.5);
+  window.Personajes3D.animar(mesh, elapsed, {
+    walk: opts.hop ? 1 : 0,
+    phase: opts.phase || 0,
+    reducedMotion: REDUCED_MOTION,
+    scary: !!opts.scary,
+    spider: !!opts.spider,
+    armsUp: !!opts.armsUp,
+    mouthOpen: !!opts.scary,
+    lookX: clamp((S.player.x - x) * 0.02, -0.06, 0.06),
+    lookY: 0.02,
+  });
   mesh.rotation.y = Math.atan2(S.player.x - x, S.player.z - z);
 }
 function syncScene() {
@@ -1372,9 +1304,15 @@ function syncScene() {
   towerMeshes.forEach((m, i) => {
     const e = towerMode ? towerEnemies[i] : null;
     m.visible = !!(e && e.alive);
-    if (e && e.alive) animatePou(m, e.x, e.z, { hop: true, phase: e.phase, scary: true, spider: false, scale: 0.72 });
+    if (e && e.alive) animatePou(m, e.x, e.z, { hop: true, phase: e.phase, scary: true, armsUp: true, scale: 0.72 });
   });
-  bouMesh.visible = !towerMode || (towerWave === 6 && towerBossHp > 0);
+  bouMesh.visible = !towerMode;
+  if (bossMesh) {
+    bossMesh.visible = towerMode && towerWave === 6 && towerBossHp > 0;
+    if (bossMesh.visible) animatePou(bossMesh, S.giant.x, S.giant.z, {
+      hop: false, phase: 0.6, scary: true, scale: 2.1,
+    });
+  }
   const jealousScary = day === 1 && S.jealous >= 55;
   animatePou(bouMesh, day === 2 ? S.giant.x : S.bou.x, day === 2 ? S.giant.z : S.bou.z, {
     hop: day < 2, phase: 0, scary: day === 2 || jealousScary,
@@ -1575,7 +1513,7 @@ function disposeScene() {
     if (renderer.domElement && renderer.domElement.remove) renderer.domElement.remove();
   }
   renderer = null; scene = null; camera = null; threeOK = false;
-  bouMesh = poulinaMesh = poopMesh = carMesh = marker = null;
+  bouMesh = poulinaMesh = bossMesh = poopMesh = carMesh = marker = null;
   flashlight = hemi = sun = null; roomLights = []; collectMeshes = [];
   webGroup = stainGroup = boxMesh = batteryMesh = wheelsMesh = noteMesh = ballMesh = null;
   foodMesh = null; bubbleMeshes = []; towerMeshes = []; towerLamps = null;
