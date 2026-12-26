@@ -31,6 +31,11 @@
    que se recarga en el suelo, hay ráfagas de viento que empujan solo
    al flotar, más pinchos, túneles desde el nivel 2, globo aún mayor
    60x76, aire más lento 130 px/s y el score baja a 40/s).
+   Anti-vuelo (v2.3.1, solo adulto): pilares desde arriba, corrientes
+   descendentes que empujan el globo abajo y gastan aire extra,
+   volador cuidando la ruta alta y aire que SOLO se recarga en el
+   suelo (no en plataformas altas): no se pasa el nivel solo volando,
+   hay que bajar, caminar/saltar y flotar con precisión por tramos.
    Límites del globo (modos normal y adulto): al flotar Pou crece
    (hitbox 54x68 en normal, 60x76 en adulto) y no cabe por túneles
    bajos; los pinchos revientan el globo (nivel fallido); flotando
@@ -935,7 +940,7 @@ function modeLevel(n, adult) {
     spawn: { x: 70, y: 580 }, plats: [], boxes: [], moving: [], ceilings: [],
     spikes: [], button: null, gate: null, slopes: [], springs: [], stars: [],
     checkpoints: [], wood: [], rocks: [], enemies: [], fans: [], wheels: [],
-    hazardStars: [], planks: [], respawn: null,
+    hazardStars: [], planks: [], respawn: null, downdrafts: [],
     house: { x: 790, platY: 420 }, hint: '',
   };
   const enemy = (kind, x, y, range, extra) => Object.assign({
@@ -959,6 +964,31 @@ function modeLevel(n, adult) {
     };
   };
   const cp = (x, baseY) => ({ x, y: baseY - 48, w: 24, h: 48, baseY, active: false });
+  /* Anti-vuelo (v2.3.1, solo Adulto): la ruta alta queda cerrada por
+     pilares de piedra desde arriba, corrientes descendentes (empujan
+     el globo abajo y gastan aire extra) y un volador patrullando
+     arriba. Sumado al aire de 4 s que solo se recarga en el suelo,
+     ningún nivel Adulto se pasa solo volando: hay que bajar a
+     caminar/saltar, resolver lo de abajo y flotar por tramos. */
+  const antiVuelo = (sc, variante) => {
+    const V = [
+      { pilares: [[285, 0, 84, 205], [605, 0, 84, 255]],
+        corrientes: [{ x: 385, y: 0, w: 200, h: 310 }, { x: 705, y: 0, w: 140, h: 230 }],
+        volador: [480, 185] },
+      { pilares: [[240, 0, 84, 255], [640, 0, 84, 205]],
+        corrientes: [{ x: 340, y: 0, w: 280, h: 280 }],
+        volador: [500, 175] },
+      { pilares: [[330, 0, 84, 230], [660, 0, 84, 285]],
+        corrientes: [{ x: 430, y: 0, w: 210, h: 320 }, { x: 120, y: 0, w: 150, h: 220 }],
+        volador: [540, 195] },
+    ][variante % 3];
+    sc.ceilings = (sc.ceilings || []).concat(V.pilares);
+    sc.downdrafts = V.corrientes.map(c => ({ ...c }));
+    sc.enemies = (sc.enemies || []).concat([
+      enemy('volador', V.volador[0], V.volador[1], 115, { ampY: 36, antiVuelo: true }),
+    ]);
+    return sc;
+  };
 
   if (!adult) {
     /* ===== NORMAL: diseños propios, dificultad mayor que Kids ===== */
@@ -1112,6 +1142,8 @@ function modeLevel(n, adult) {
     base.stars = stars3([220, 370], [480, 450], [700, 330]);
     base.hint = 'ADULTO · ¡JEFE DE MUNDO! Pou gigante te persigue en su tramo: distráelo y sube a la casa';
   }
+  antiVuelo(base, idx);
+  base.hint += ' · No se pasa solo volando: baja al suelo a recargar aire';
   /* ===== ADULTO multi-pantalla (v2.3.0, pedido de Edgar) =====
      En 8 niveles la casa NO está en la primera pantalla: hay que
      superar los obstáculos, entrar por el tronco hueco a la
@@ -1127,7 +1159,7 @@ function modeLevel(n, adult) {
         spawn: { x: 70, y: 580 }, plats: [], boxes: [], moving: [], ceilings: [],
         spikes: [], button: null, gate: null, slopes: [], springs: [], stars: [],
         checkpoints: [], wood: [], rocks: [], enemies: [], fans: [], wheels: [],
-        hazardStars: [], planks: [], respawn: null, house: null,
+        hazardStars: [], planks: [], respawn: null, house: null, downdrafts: [],
         trunk: { x: 806, y: G - 96, w: 118, h: 96 }, hint: '',
       };
       const tipo = (n + k) % 3;
@@ -1157,7 +1189,7 @@ function modeLevel(n, adult) {
         sc.checkpoints = [cp(430, G)];
         sc.hint = 'Rueda, ventilador y pinchos móviles: el tronco hueco lleva a la siguiente pantalla';
       }
-      return sc;
+      return antiVuelo(sc, n + k);
     };
     const screens = [];
     for (let k = 0; k < total - 1; k++) screens.push(previa(k));
@@ -1696,7 +1728,8 @@ function allPlats(lv) {
 /* ---------- Setup / flujo ---------- */
 const SCREEN_KEYS = ['spawn', 'plats', 'boxes', 'moving', 'ceilings', 'spikes',
   'button', 'gate', 'slopes', 'springs', 'stars', 'checkpoints', 'wood', 'rocks',
-  'enemies', 'fans', 'wheels', 'hazardStars', 'planks', 'house', 'trunk', 'hint'];
+  'enemies', 'fans', 'wheels', 'hazardStars', 'planks', 'house', 'trunk', 'hint',
+  'downdrafts'];
 function normalizeScreen(sc) {
   sc.boxes = (sc.boxes || []).map(b => ({ ...b, vx: 0, vy: 0, ground: false }));
   sc.moving = (sc.moving || []).map(m => ({ ...m }));
@@ -2131,7 +2164,9 @@ function update(dt) {
       wind.strength = 0.3 + Math.random() * 0.4; // 0.3-0.7: empuja sin anular el control (máx. ~49 px/s)
       wind.timer = 3 + Math.random() * 3;
     }
-    // El aire se gasta flotando y se recarga en el suelo.
+    // El aire se gasta flotando y SOLO se recarga en el suelo
+    // (anti-vuelo v2.3.1: aterrizar en plataformas altas no recarga,
+    // así no se cruza el nivel volando de plataforma en plataforma).
     if (floatMode) {
       airLeft -= dt;
       if (airLeft <= 0) {
@@ -2139,7 +2174,7 @@ function update(dt) {
         setFloat(false);
         showToast('¡Sin aire! Pou se desinfló');
       }
-    } else if (player.ground) {
+    } else if (player.ground && player.y + player.h >= GROUND_Y - 2) {
       airLeft = Math.min(AIR_MAX, airLeft + dt * 2);
     }
     if (frame % 6 === 0) updateAirHud();
@@ -2310,6 +2345,24 @@ function update(dt) {
           vx: (Math.random() - 0.5) * 30, vy: -120 - Math.random() * 60,
           life: 0.4, max: 0.4, size: 2 + Math.random() * 2,
         });
+      }
+    }
+  }
+
+  // Corrientes descendentes (anti-vuelo, solo Adulto): empujan el
+  // globo hacia abajo y gastan aire extra; a pie no afectan.
+  if (gameMode === 'adult' && floatMode) {
+    for (const d of (world.downdrafts || [])) {
+      if (intersects(player, d)) {
+        player.vy = Math.max(player.vy, 150); // la subida del globo no vence la corriente
+        airLeft = Math.max(0, airLeft - dt * 0.8);
+        if (frame % 4 === 0) {
+          particles.push({
+            x: d.x + Math.random() * d.w, y: player.y - 10,
+            vx: 0, vy: 190 + Math.random() * 80,
+            life: 0.35, max: 0.35, size: 2 + Math.random() * 2, color: '#bfe9ff',
+          });
+        }
       }
     }
   }
@@ -3509,6 +3562,32 @@ function drawEnemy(e) {
 }
 // Ventilador azul: cuadro azul con aspas que giran y rejilla.
 
+function drawDowndraft(d) {
+  // Corriente descendente anti-vuelo: columna azul translúcida con
+  // flechas hacia abajo animadas y ventilador en el techo.
+  ctx.save();
+  const g = ctx.createLinearGradient(d.x, d.y, d.x, d.y + d.h);
+  g.addColorStop(0, 'rgba(42,169,242,0.30)');
+  g.addColorStop(1, 'rgba(42,169,242,0.05)');
+  ctx.fillStyle = g;
+  ctx.fillRect(d.x, d.y, d.w, d.h);
+  ctx.fillStyle = '#14608f';
+  ctx.fillRect(d.x, d.y, d.w, 16);
+  ctx.fillStyle = '#7ed0f7';
+  for (let x = d.x + 14; x < d.x + d.w - 8; x += 34) ctx.fillRect(x, d.y + 4, 18, 8);
+  ctx.strokeStyle = 'rgba(20,96,143,0.75)';
+  ctx.lineWidth = 4; ctx.lineCap = 'round';
+  const paso = 64, off = REDUCED_MOTION ? 0 : (elapsed * 150) % paso;
+  for (let x = d.x + 28; x < d.x + d.w; x += 52) {
+    for (let y = d.y + 34 + off - paso; y < d.y + d.h - 12; y += paso) {
+      if (y < d.y + 24) continue;
+      ctx.beginPath();
+      ctx.moveTo(x - 11, y); ctx.lineTo(x, y + 13); ctx.lineTo(x + 11, y);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 function drawFan(f) {
   softShadow(f.x + f.w / 2 + 4, f.y + f.h + 5, f.w * 0.55, 6, 0.3);
   // Carcasa con volumen: lateral, cara superior y frente con bisel.
@@ -4151,6 +4230,7 @@ function draw() {
   for (const p of (world.planks || [])) drawPlank(p);
   for (const r of world.rocks) drawRock(r);
   for (const e of world.enemies) drawEnemy(e);
+  for (const d of (world.downdrafts || [])) drawDowndraft(d);
   for (const f of world.fans) drawFan(f);
   for (const w of world.wheels) drawWheel(w);
   for (const hs of world.hazardStars) drawHazardStar(hs);
@@ -4508,7 +4588,9 @@ loadRemoteProgress().then(() => { updateBestLabels(); }).catch(() => {});
 
 /* Hooks para pruebas (no afectan al juego). */
 window.POU_TEST = {
-  buildLevel, doorRect, doorTriggerRect, starsFor, SCORE_START,
+  buildLevel, doorRect, doorTriggerRect, starsFor, SCORE_START, AIR_MAX, FLOAT_SPEED_ADULT,
+  get airLeft() { return airLeft; },
+  setAirLeft(v) { airLeft = v; },
   get state() { return state; },
   get level() { return level; },
   get score() { return score; },

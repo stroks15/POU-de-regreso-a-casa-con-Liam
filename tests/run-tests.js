@@ -491,9 +491,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 2.3.0 en package.json', pkg.version === '2.3.0', pkg.version);
+check('versión 2.3.1 en package.json', pkg.version === '2.3.1', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 2.3.0 visible en pantallas', indexHtml3d.includes('v2.3.0') && !indexHtml3d.includes('v2.2.0'));
+check('versión 2.3.1 visible en pantallas', indexHtml3d.includes('v2.3.1') && !indexHtml3d.includes('v2.3.0'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -680,7 +680,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v2.3.0'));
+  indexHtml3d.includes('v2.3.1'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -1047,6 +1047,64 @@ const regreso230 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
 check('tronco 3D con hojas que se mecen y bandera que ondea',
   regreso230.includes('trunkMesh') && regreso230.includes('leaves.rotation') &&
   regreso230.includes('flag.rotation.y'));
+
+
+/* ---------- v2.3.1: Adulto anti-vuelo (no se pasa solo volando) ---------- */
+section('v2.3.1: Adulto anti-vuelo');
+const pantallasAdulto = [];
+for (let n = 1; n <= 24; n++) {
+  const lv = T.buildLevel(n, 'adult');
+  (lv.screens || [lv]).forEach(sc => pantallasAdulto.push({ n, sc }));
+}
+check('toda pantalla Adulto tiene pilares desde arriba, corriente descendente y volador alto',
+  pantallasAdulto.every(({ sc }) =>
+    (sc.ceilings || []).filter(c => c[1] === 0 && c[3] >= 200).length >= 2 &&
+    (sc.downdrafts || []).length >= 1 &&
+    sc.enemies.some(e => e.kind === 'volador' && e.antiVuelo && e.baseY <= 220)),
+  pantallasAdulto.length + ' pantallas');
+check('Kids y Normal sin corrientes descendentes anti-vuelo',
+  [1, 6, 12, 24].every(n =>
+    !(T.buildLevel(n, 'kids').downdrafts || []).length &&
+    !(T.buildLevel(n, 'normal').downdrafts || []).length));
+check('el aire de un inflado no alcanza para cruzar volando la pantalla',
+  T.FLOAT_SPEED_ADULT * T.AIR_MAX < 720,
+  (T.FLOAT_SPEED_ADULT * T.AIR_MAX) + ' px por inflado');
+// La corriente descendente empuja el globo abajo y gasta aire extra.
+T.setGameMode('adult'); T.startLevel(0); T.setRunning(true);
+const corr = T.world.downdrafts[0];
+if (!T.floatMode) T.toggleFloat(); // inflarse en el spawn, donde sí cabe
+T.player.x = corr.x + corr.w / 2 - 30; T.player.y = 60; T.player.vy = -120;
+T.setAirLeft(4);
+const vyAntes = T.player.vy;
+run(0.2);
+check('la corriente descendente empuja el globo hacia abajo',
+  T.player.vy > vyAntes + 100, 'vy ' + vyAntes + ' -> ' + Math.round(T.player.vy));
+check('la corriente descendente gasta aire extra',
+  T.airLeft < 3.75, 'aire ' + T.airLeft.toFixed(2));
+// El aire solo se recarga en el suelo, no en plataformas altas.
+T.startLevel(0); T.setRunning(true);
+if (T.floatMode) T.toggleFloat();
+T.setAirLeft(1);
+T.player.x = 700; T.player.y = 420 - T.player.h; T.player.vy = 0; // plataforma de la casa
+run(1);
+check('aterrizar en plataforma alta NO recarga el aire', T.airLeft <= 1.01,
+  'aire ' + T.airLeft.toFixed(2));
+T.player.x = 120; T.player.y = 640 - T.player.h; T.player.vy = 0;
+run(1);
+check('en el suelo el aire sí se recarga', T.airLeft > 2.5,
+  'aire ' + T.airLeft.toFixed(2));
+// Ruta «solo volando por arriba» en nivel 1 Adulto: inflarse y
+// empujar a la derecha sin bajar nunca no completa el nivel.
+T.startLevel(0); T.setRunning(true);
+T.setHeld(false, true);
+if (!T.floatMode) T.toggleFloat();
+run(9);
+T.setHeld(false, false);
+check('solo volando por arriba NO se completa el nivel 1 Adulto',
+  T.state !== 'levelComplete', 'estado ' + T.state + ', x ' + Math.round(T.player.x));
+const regreso231 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
+check('corrientes descendentes visibles en 3D con flechas hacia abajo',
+  regreso231.includes('downdrafts') && regreso231.includes('corrientesDescendentes'));
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

@@ -36,6 +36,7 @@
       rocas: n(world.rocks),
       jabalies: n(world.enemies),
       ventiladores: n(world.fans),
+      corrientesDescendentes: n(world.downdrafts),
       ruedas: n(world.wheels),
       pinchos: n(world.spikes),
       estrellas: n(world.stars),
@@ -262,6 +263,7 @@
       metalBright: std({ color: 0xf2f8fc, roughness: 0.16, metalness: 0.9, emissive: 0x5a6a76, emissiveIntensity: 0.35 }),
       hazard: std({ map: t.hazard, roughness: 0.6 }),
       danger: std({ color: 0xe33d1e, roughness: 0.45, emissive: 0x8a1400, emissiveIntensity: 0.55 }),
+      fanBlue: std({ color: 0x2aa9f2, roughness: 0.4, emissive: 0x14608f, emissiveIntensity: 0.5 }),
       metalDark: std({ color: 0x5d6b76, roughness: 0.45, metalness: 0.6 }),
       gold: std({ color: 0xffc928, roughness: 0.3, metalness: 0.55, emissive: 0x8a5a00, emissiveIntensity: 0.7 }),
       rock: std({ color: 0x8b98a3, roughness: 1, flatShading: true }),
@@ -891,7 +893,7 @@
 
     dyn = {
       bg: bg, boxes: [], rocks: [], enemies: [], moving: [], stars: [],
-      springs: [], checkpoints: [], fans: [], wheels: [], hazardStars: [],
+      springs: [], checkpoints: [], fans: [], wheels: [], hazardStars: [], downdrafts: [],
       gate: null, button: null, house: null, trunk: null, pou: null, particles: null,
     };
 
@@ -1030,6 +1032,35 @@
       var m = fanMesh(f);
       scene.add(m);
       dyn.fans.push(m);
+    });
+    // Corrientes descendentes anti-vuelo (v2.3.1, Adulto): columna
+    // azul translúcida con flechas hacia abajo animadas y rejilla
+    // en el techo; la colisión/física vive en game.js.
+    (world.downdrafts || []).forEach(function (d) {
+      var g = new THREE.Group();
+      var col = new THREE.Mesh(GEO.box, new THREE.MeshStandardMaterial({
+        color: new THREE.Color(0x2aa9f2).convertSRGBToLinear(),
+        transparent: true, opacity: 0.16, roughness: 0.4, depthWrite: false,
+      }));
+      col.scale.set(d.w, d.h, 34);
+      col.position.set(X(d.x + d.w / 2), Y(d.y + d.h / 2), -14);
+      g.add(col);
+      var rejilla = texturedBox(d.w, 16, 40, MAT.metalDark);
+      rejilla.position.set(X(d.x + d.w / 2), Y(d.y + 8), -14);
+      g.add(rejilla);
+      var flechas = [];
+      for (var fx = d.x + 28; fx < d.x + d.w; fx += 52) {
+        for (var fi = 0; fi < 3; fi++) {
+          var flecha = mesh(GEO.cone, MAT.fanBlue, X(fx), Y(d.y + 60), 8, 13, 20, 5);
+          flecha.rotation.z = Math.PI; // punta hacia abajo
+          flecha.userData = { x: fx, phase: fi / 3, d: d };
+          g.add(flecha);
+          flechas.push(flecha);
+        }
+      }
+      g.userData.flechas = flechas;
+      scene.add(g);
+      dyn.downdrafts.push(g);
     });
     (world.wheels || []).forEach(function (w) {
       var g = new THREE.Group();
@@ -1321,6 +1352,15 @@
         (reduced ? 0 : Math.sin(t * 2.3) * 2.4);
       dyn.trunk.userData.sign.rotation.z = reduced ? 0 : Math.sin(t * 1.7) * 0.03;
     }
+    dyn.downdrafts.forEach(function (g) {
+      g.userData.flechas.forEach(function (flecha) {
+        var d = flecha.userData.d;
+        var ph = reduced ? flecha.userData.phase
+          : (t * 0.5 + flecha.userData.phase) % 1;
+        flecha.position.y = Y(d.y + 36 + ph * Math.max(40, d.h - 70));
+        flecha.material = MAT.fanBlue;
+      });
+    });
     dyn.fans.forEach(function (f) {
       f.userData.blades.rotation.z = reduced ? 0.6 : -t * 9;
       if (f.userData.chevrons) {
