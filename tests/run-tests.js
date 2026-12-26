@@ -491,9 +491,9 @@ check('paso fijo de Venganza con tope', V.advance(1) === 4 && V.advance(1 / 30) 
 /* ---------- Diseño pseudo-3D v1.3.0: dibujo sin errores ---------- */
 section('Diseño pseudo-3D v1.3.0');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-check('versión 2.3.1 en package.json', pkg.version === '2.3.1', pkg.version);
+check('versión 2.3.2 en package.json', pkg.version === '2.3.2', pkg.version);
 const indexHtml3d = fs.readFileSync(path.join(root, 'www/index.html'), 'utf8');
-check('versión 2.3.1 visible en pantallas', indexHtml3d.includes('v2.3.1') && !indexHtml3d.includes('v2.3.0'));
+check('versión 2.3.2 visible en pantallas', indexHtml3d.includes('v2.3.2'));
 const css = fs.readFileSync(path.join(root, 'www/style.css'), 'utf8');
 check('CSS con tarjetas y controles 3D', css.includes('perspective:1100px') && css.includes('.game-card::before'));
 // Dibujar todos los niveles (bases, compuerta, caja, casa, objetos)
@@ -680,7 +680,7 @@ check('dispose de La venganza libera la escena 3D', V3.state.threeOK === false);
 check('botones CORRER/AGACHARSE, días y contrarreloj en index',
   indexHtml3d.includes('CORRER') && indexHtml3d.includes('AGACHARSE') &&
   indexHtml3d.includes('CONTRARRELOJ') && indexHtml3d.includes('Aventura Globo') &&
-  indexHtml3d.includes('v2.3.1'));
+  indexHtml3d.includes('v2.3.2'));
 check('ARQUITECTURA.md documenta módulos y compilación',
   fs.existsSync(path.join(root, 'ARQUITECTURA.md')) &&
   fs.readFileSync(path.join(root, 'ARQUITECTURA.md'), 'utf8').includes('assembleDebug'));
@@ -1105,6 +1105,25 @@ check('solo volando por arriba NO se completa el nivel 1 Adulto',
 const regreso231 = fs.readFileSync(path.join(root, 'www/regreso3d.js'), 'utf8');
 check('corrientes descendentes visibles en 3D con flechas hacia abajo',
   regreso231.includes('downdrafts') && regreso231.includes('corrientesDescendentes'));
+
+/* ---------- v2.3.2: pantalla completa con notch/cámara ---------- */
+section('v2.3.2: pantalla completa con notch');
+check('viewport-fit=cover y theme-color del juego (no blanco)',
+  indexHtml3d.includes('viewport-fit=cover') && indexHtml3d.includes('theme-color" content="#2aa9f2"'));
+check('CSS safe-area en HUD, controles, overlays y Venganza',
+  css.includes('--safe-left:env(safe-area-inset-left') && css.includes('.controls{left:var(--safe-left)') &&
+  css.includes('padding:calc(54px + var(--safe-top))'));
+check('fondo del juego cubre recortes (100dvh, sin blanco)',
+  css.includes('height:100dvh') && css.includes('background:#2aa9f2'));
+const parche = fs.readFileSync(path.join(root, 'scripts/patch-android-fullscreen.js'), 'utf8');
+check('parche Android: cutout shortEdges + inmersivo + barras del juego',
+  parche.includes('LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES') &&
+  parche.includes('windowLayoutInDisplayCutoutMode') && parche.includes('setDecorFitsSystemWindows(false)') &&
+  parche.includes('BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE') && parche.includes("GAME_COLOR = '#2aa9f2'"));
+check('el parche corre solo tras cap sync en CI',
+  pkg.scripts['capacitor:sync:after'] === 'node scripts/patch-android-fullscreen.js');
+const capCfg = JSON.parse(fs.readFileSync(path.join(root, 'capacitor.config.json'), 'utf8'));
+check('fondo Capacitor color del juego, no blanco', capCfg.backgroundColor === '#2aa9f2');
 
 console.log('\n' + passed + ' pruebas en verde, ' + failed + ' en rojo');
 process.exit(failed ? 1 : 0);

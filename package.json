@@ -1,13 +1,15 @@
 {
   "name": "pou-de-regreso-a-casa-con-liam",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "private": true,
   "description": "Dos juegos en una app: Pou de regreso a casa con Liam en 3D real y La venganza de Pou en primera persona 3D - Three.js, Canvas y Capacitor para Android",
   "scripts": {
     "start": "npx serve www",
     "cap:sync": "cap sync android",
     "android:debug": "cd android && ./gradlew assembleDebug",
-    "test": "node tests/run-tests.js"
+    "test": "node tests/run-tests.js",
+    "capacitor:sync:after": "node scripts/patch-android-fullscreen.js",
+    "android:fullscreen": "node scripts/patch-android-fullscreen.js"
   },
   "dependencies": {
     "@capacitor/android": "^7.4.3",

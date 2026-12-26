@@ -4,5 +4,6 @@
   "webDir": "www",
   "server": {
     "androidScheme": "https"
-  }
+  },
+  "backgroundColor": "#2aa9f2"
 }
